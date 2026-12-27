@@ -12,6 +12,8 @@ cd "$SRC"
 [[ $V =~ ^[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "not a version: $V"; exit 1; }
 [ -s "$KEY" ] || { echo "signing key missing: $KEY"; exit 1; }
 python3 tools/make-manifest.py --notes CHANGELOG.md "$V" >/dev/null
+[ -z "$(git status --porcelain)" ] || { echo "commit your changes first"; git status --short; exit 1; }
+[ "$(git branch --show-current)" = main ] || { echo "release from the branch main"; exit 1; }
 
 # the one version number, everywhere it is written
 T=packages/luci-theme-cortex
