@@ -14,7 +14,7 @@
 	const docroot = http.getenv('DOCUMENT_ROOT') || '/www';
 	let cxsum = 0;
 
-	for (let f in [ `${media}/cascade.css`, `${media}/icons.svg`, `${media}/logo.svg`, `${resource}/menu-cortex.js` ]) {
+	for (let f in [ `${media}/cascade.css`, `${media}/icons.svg`, `${media}/logo.svg`, `${media}/favicon.ico`, `${resource}/menu-cortex.js` ]) {
 		const st = fs.stat(docroot + f);
 		if (st) cxsum += st.mtime + st.size;
 	}
