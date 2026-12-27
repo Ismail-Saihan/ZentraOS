@@ -13,7 +13,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-theme-cortex
 LUCI_NAME:=luci-theme-cortex
-PKG_VERSION:=2.4
+PKG_VERSION:=2.5
 PKG_RELEASE:=2
 
 LUCI_TITLE:=Cortex theme

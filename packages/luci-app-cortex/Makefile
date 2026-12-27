@@ -7,7 +7,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-cortex
 LUCI_NAME:=luci-app-cortex
-PKG_VERSION:=2.4
+PKG_VERSION:=2.5
 PKG_RELEASE:=5
 
 LUCI_TITLE:=ZentraOS web interface
