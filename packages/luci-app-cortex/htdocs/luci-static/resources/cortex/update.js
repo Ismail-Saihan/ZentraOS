@@ -90,7 +90,7 @@ return baseclass.extend({
 		if (!st.available || st.skipped)
 			return;
 
-		ui.showIndicator('zentra-update', _('Update Available'), () => this.prompt(st), 'active');
+		ui.showIndicator('zentra-update', _('Update'), () => this.prompt(st), 'active');
 
 		const [ v, until ] = String(stored('localStorage', LATER) || '').split(' ');
 

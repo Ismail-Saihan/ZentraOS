@@ -71,7 +71,6 @@
 	--u-up: #a354e3;
 
 	--u-header: var(--u-n02);
-	--u-logo-c: #005aff;
 	--u-panel: var(--u-n01);
 	--u-card: #fff;
 	--u-cap-on: #fff;
@@ -166,7 +165,6 @@
 }
 
 :root[data-darkmode="true"] {
-	--u-logo-c: #5c9bff;
 	--u-ink: 249, 250, 250;
 	--u-page: #131416;
 	--u-n01: #1c1e21;
@@ -351,21 +349,16 @@ form.inline { display: inline; margin-bottom: 0; }
 	flex: none;
 	width: 50px;
 	height: 50px;
-	background: #005aff;	/* nokia.com favicon blue */
+	background: linear-gradient(#167fff, #005ae8);
 	color: #fff;
 }
 
 .u-brand, .u-brand:is(:hover, :focus, :visited) { color: #fff; }
-.u-brand svg { width: 32px; height: 32px; }
+.u-brand svg { width: 100%; height: 100%; }
 
-/* Wordmark (a brand-logo.svg, when one is added), 17 px high, tinted
-   through a mask so dark mode gets a lighter blue; a PNG is shown as is. */
-.u-logo { display: block; flex: none; width: auto; height: 17px; max-width: 136px; object-fit: contain; }
-span.u-logo, span.u-login-logo {
-	background: var(--u-logo-c);
-	-webkit-mask: var(--u-logo-src) center / contain no-repeat;
-	mask: var(--u-logo-src) center / contain no-repeat;
-}
+/* the ZentraOS wordmark: two colours, so one picture for each mode */
+.u-wm { display: block; flex: none; height: 16px; aspect-ratio: 1359 / 243; background: url("wordmark.png") center / contain no-repeat; }
+:root[data-darkmode="true"] .u-wm { background-image: url("wordmark-dark.png"); }
 
 .u-appname {
 	display: flex;
@@ -380,7 +373,8 @@ span.u-logo, span.u-login-logo {
 	line-height: 28px;
 	white-space: nowrap;
 }
-.u-appname-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the model, well below the wordmark beside it */
+.u-appname-t { min-width: 0; margin-left: 2px; padding-top: 2px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 500; letter-spacing: .04em; line-height: 16px; }
 
 #indicators {
 	display: flex;
@@ -2449,6 +2443,13 @@ body.cx-blank {
 	.u-iconbtn { flex: none; width: 44px; height: 44px; }
 	.u-iconbtn.u-setpw { display: inline-flex; align-items: center; flex: 0 1 auto; min-width: 0; padding: 0 8px; font-size: 12px; white-space: nowrap; overflow: hidden; }
 	.u-appname { margin: 0 8px; font-size: 16px; }
+	/* a phone's bar: the wordmark is never cut. With a notice showing, the
+	   model makes room and a long notice is shortened instead */
+	.u-appname { flex-shrink: 0; }
+	body:has(#indicators > *) .u-appname-t { display: none; }
+	#indicators { min-width: 0; gap: 4px; }
+	#indicators > span[data-indicator] { padding: 0 6px; }
+	#indicators > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	#indicators { flex: none; gap: 4px; }
 	#indicators > span { display: block; max-width: 36vw; height: 40px; padding: 0 8px; overflow: hidden; line-height: 40px; text-overflow: ellipsis; }
 

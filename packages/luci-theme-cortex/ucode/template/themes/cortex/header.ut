@@ -27,19 +27,10 @@
 
 	const cxv = `${pkgs_update_time ?? 0}-${sprintf('%x', cxsum % 0xffffffff)}`;
 
-	/* The brand wordmark; its width follows the image's aspect ratio at the
-	   CSS height. */
-	const cxbrand = (() => {
-		const url = `${replace(media, /\/[^\/]*$/, '')}/cortex/brand-logo.svg`;
-		const vb = match(fs.readfile(docroot + url, 2048) ?? '', /viewBox="[-0-9.]+[ ,]+[-0-9.]+[ ,]+([0-9.]+)[ ,]+([0-9.]+)"/);
-
-		return vb && +vb[2] > 0 ? { url: `${url}?v=${cxv}`, r: sprintf('%.3f', +vb[1] / +vb[2]) } : null;
-	})();
 	/* the system's name and version: this file is the one place they are set */
 	const cxos = trim(fs.readfile('/usr/share/cortex/release') ?? '') || 'ZentraOS';
 	/* the login page (sysauth.ut) reads these through this object */
 	if (type(cx_out) == 'object') {
-		cx_out.brand = cxbrand;
 		cx_out.v = cxv;
 		cx_out.os = cxos;
 	}
@@ -111,7 +102,8 @@
 	get_translations((k, v) => push(tr, sprintf('"%08x":%J', k, v)));
 
 	const boardinfo = ubus.call('system', 'board') ?? {};
-	const hostname = replace(boardinfo.hostname ?? '?', /-/g, ' ');
+	/* the model, "HX21": what the pages call this router */
+	const hostname = match(trim(boardinfo.model ?? ''), /[^ ]+$/)?.[0] ?? boardinfo.hostname ?? '?';
 	const darkpref = (theme == 'cortex-dark' ? 'true' : (theme == 'cortex-light' ? 'false' : ''));
 
 	/* Page kind, decided on the server so the frame does not jump once the
@@ -295,15 +287,13 @@
 				<svg class="cx-icon" aria-hidden="true"><use href="{{ media }}/icons.svg?v={{ cxv }}#i-menu"/></svg>
 			</button>
 			{% if (CX_FRAME == 'classic'): %}
-			{#- 10.6 classic: the application tile, then the app label: the brand
-			    wordmark and the router's name. -#}
+			{#- 10.6 classic: the application tile, then the app label: the
+			    ZentraOS wordmark and the router's name. -#}
 			<a class="u-brand" href="{{ url('admin') }}" aria-label="{{ _('Dashboard') }}">
 				<svg viewBox="0 0 32 32" aria-hidden="true"><use href="{{ media }}/logo.svg?v={{ cxv }}#glyph"/></svg>
 			</a>
 			<span class="u-appname" title="{{ striptags(boardinfo.model ?? '') }}">
-				{% if (cxbrand): %}
-				<span class="u-logo" style="aspect-ratio:{{ cxbrand.r }};--u-logo-src:url('{{ cxbrand.url }}')" role="img" aria-label="ZentraOS"></span>
-				{% endif %}
+				<span class="u-wm" role="img" aria-label="ZentraOS"></span>
 				<span class="u-appname-t">{{ striptags(hostname) }}</span>
 			</span>
 			{% endif %}

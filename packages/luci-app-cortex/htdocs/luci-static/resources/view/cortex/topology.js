@@ -118,7 +118,7 @@ return view.extend({
 				cui.toggle(_('Additional Labels'), o.extra, set('extra')),
 				cui.toggle(_('Digital Twin Details'), o.twin, (v) => { this.setOpt('twin', v); this.drawSide(); }),
 				o.twin ? E('div', { 'class': 'u-twin' }, [
-					E('div', { 'class': 'u-twin-h' }, [ E('strong', {}, [ (s.board?.hostname || '?').replace(/-/g, ' ') ]), E('span', {}, [ s.board?.model || '' ]) ]),
+					E('div', { 'class': 'u-twin-h' }, [ E('strong', {}, [ data.deviceName(s.board) ]), E('span', {}, [ s.board?.model || '' ]) ]),
 					E('div', { 'class': 'u-twin-ports' }, s.ports.map((p) => E('a', { 'class': `u-port ${p.up ? 'ge' : 'down'}`,
 						'href': L.url('admin/ports') + `#port=${p.device}`, 'data-tip': `${p.label}: ${p.up ? _('Connected') : _('Not Connected')}` },
 						[ String(p.label).replace(/\D+/g, '') || '?' ]))),
@@ -211,7 +211,7 @@ return view.extend({
 		const loose = showClients && !o.offline ? s.clients.filter((c) => !c.gateway && !c.wireless && !c.port && c.online).map(client) : [];
 
 		const self = {
-			id: 'self', glyph: 'd-gateway', label: b.hostname || '?', sub: o.ip ? (lanIp || '') : '', big: true,
+			id: 'self', glyph: 'd-gateway', label: data.deviceName(b), sub: o.ip ? (lanIp || '') : '', big: true,
 			href: L.url('admin/devices') + '#device=self',
 			children: ports.concat(radios, loose)
 		};

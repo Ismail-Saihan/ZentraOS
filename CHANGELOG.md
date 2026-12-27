@@ -8,10 +8,12 @@ update. Keep the headings New, Fixed and Security.
 - Online updates: the router tells you when a new version is out, shows what changed and installs it when you say so.
 - Saving only holds a change: it is used once you confirm it under Unsaved Changes.
 - VPN client: "Stay Connected" keeps an idle connection open.
-- A ZentraOS logo.
+- The new ZentraOS logo and tab icon.
+- The router is shown by its model, HX21.
 ### Fixed
 - After saving, a page stays on the tab you were on.
 - The VPN connection status is easier to read.
+- On phones, notices no longer cut off the logo.
 ### Security
 - Updates are accepted only with the ZentraOS signature.
 

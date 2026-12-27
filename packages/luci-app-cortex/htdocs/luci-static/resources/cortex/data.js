@@ -563,6 +563,10 @@ return baseclass.extend({
 
 	board() { return quiet(callBoard(), {}); },
 
+	/* what the pages call this router: its model, "HX21"; the host name is
+	   only what it is called on the network */
+	deviceName: (b) => String(b?.model || '').trim().split(/\s+/).pop() || b?.hostname || '?',
+
 	/* netifd's interface dump, the built-in ports (in name order) and
 	   luci-rpc getWirelessDevices, shared with data.load() (set.js and
 	   wanform.js use these, not requests of their own) */

@@ -13,13 +13,12 @@
 <link rel="stylesheet" href="{{ media }}/login.css?v={{ cx.v }}">
 <main class="u-login">
 <section class="u-login-card">
-	{% if (cx.brand): %}
-	<span class="u-login-logo" style="aspect-ratio:{{ cx.brand.r }};--u-logo-src:url('{{ cx.brand.url }}')" role="img" aria-label="ZentraOS"></span>
-	{% else %}
-	<svg class="u-login-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="{{ media }}/logo.svg#mark"/></svg>
-	{% endif %}
+	<div class="u-login-brand">
+		<svg class="u-login-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="{{ media }}/logo.svg?v={{ cx.v }}#mark"/></svg>
+		<span class="u-wm" role="img" aria-label="ZentraOS"></span>
+	</div>
 
-	<h1 class="u-login-name">{{ striptags(replace(board.hostname ?? '', /-/g, ' ')) }}</h1>
+	<h1 class="u-login-name">{{ striptags(match(trim(board.model ?? ''), /[^ ]+$/)?.[0] ?? board.hostname ?? '') }}</h1>
 	<p class="u-login-sub">{{ _('Sign in to manage your network') }}</p>
 
 	<form method="post" class="u-login-form" id="u-login-form">

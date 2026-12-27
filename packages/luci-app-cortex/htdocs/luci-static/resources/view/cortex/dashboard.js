@@ -917,7 +917,7 @@ return view.extend({
 
 		dom.content(this.console, [
 			E('section', { 'class': 'u-box u-console' }, [
-				E('div', { 'class': 'u-dident' }, [ cui.glyph('gateway'), E('strong', {}, [ (b.hostname || '?').replace(/-/g, ' ') ]) ]),
+				E('div', { 'class': 'u-dident' }, [ cui.glyph('gateway'), E('strong', {}, [ data.deviceName(b) ]) ]),
 				E('div', { 'class': 'u-chain' }, [
 					chainItem('router', 1, _('Gateway')),
 					E('i', { 'class': 'u-chain-l' }),

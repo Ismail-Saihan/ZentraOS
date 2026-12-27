@@ -148,7 +148,7 @@ return view.extend({
 			   poll marks it offline (greyed row, as in 10.6) */
 			online: !this.stale,
 			type: _('Gateway'),
-			name: b.hostname || '?',
+			name: data.deviceName(b),
 			model: b.model,
 			version: document.body.dataset.os || '-',
 			ip: lan ? (lan['ipv4-address'] || [])[0]?.address : null,
