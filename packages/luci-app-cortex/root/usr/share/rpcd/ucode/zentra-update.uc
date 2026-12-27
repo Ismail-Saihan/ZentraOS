@@ -8,7 +8,7 @@
 
 import * as fs from 'fs';
 import { cursor } from 'uci';
-import { RELEASE, DIR, version_of, newer, busy } from 'zentra.update';
+import { RELEASE, DIR, version_of, newer, busy, AUTO_OFF, INSTALL_SECONDS, unconfirmed } from 'zentra.update';
 
 const HELPER = '/usr/libexec/zentra-update';
 const RUNNER = '/usr/libexec/zentra-job';
@@ -23,7 +23,7 @@ function status() {
 	const skipped = c.get('zentra-update', 'main', 'skip') ?? '';
 
 	return { current, available: !!s.version && newer(s.version, current), version: s.version, date: s.date, size: s.size, notes: s.notes,
-		checked: s.checked, error: s.error, auto: c.get('zentra-update', 'main', 'auto') != '0', skipped: !!s.version && skipped == s.version,
+		checked: s.checked, error: s.error, auto: c.get('zentra-update', 'main', 'auto') != AUTO_OFF, skipped: !!s.version && skipped == s.version,
 		busy: busy(), progress: read('progress.json') };
 }
 
@@ -59,10 +59,12 @@ const methods = {
 				return { error: 'busy' };
 			if (!s.available || req.args.version != s.version)
 				return { error: 'none' };
+			if (unconfirmed())
+				return { error: 'pending' };
 			/* the last attempt's progress is not this one's */
 			fs.unlink(`${DIR}/progress.json`);
 
-			return system([ RUNNER, 'run', 'sys-update', '1100', HELPER, 'install', s.version ]) == 0 ? { ok: true } : { error: 'failed' };
+			return system([ RUNNER, 'run', 'sys-update', `${INSTALL_SECONDS}`, HELPER, 'install', s.version ]) == 0 ? { ok: true } : { error: 'failed' };
 		}
 	}
 };

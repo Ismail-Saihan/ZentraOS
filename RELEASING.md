@@ -15,10 +15,20 @@ owner has said yes.
    ```
 
    It writes the version number into the files, runs every test, builds the
-   image, signs `version.json`, pushes and creates the GitHub release. It stops
-   at the first failure and publishes nothing.
-4. The router notices within 6 hours, or at once with **Check Now** under
-   Settings > System > Firmware.
+   image, checks the image and that the last release's routers would accept
+   it, signs `version.json`, pushes and creates a GitHub **pre-release**. It
+   stops at the first failure. Routers do not see a pre-release.
+4. Try it on a real router: Settings > System > Firmware > Install From a
+   File, keeping the settings. Check that it boots, that LAN, WiFi, Internet
+   and the pages work, and that **Check Now** answers.
+5. Only then offer it to routers:
+
+   ```sh
+   v2/src/tools/promote.sh 2.5
+   ```
+
+   Routers notice within 6 hours, or at once with **Check Now**. Routers set
+   to install automatically wait until three days after the release's date.
 
 ## The signing key
 

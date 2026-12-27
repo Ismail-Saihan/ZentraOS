@@ -23,6 +23,13 @@ const LATER = 'cortex.update.later', SHOWN = 'cortex.update.shown';
 /* how long "Later" keeps the notice away, and how old a check may be when a page opens */
 const SNOOZE = 24 * 3600 * 1000, STALE = 3600;
 
+/* option auto of /etc/config/zentra-update (zentra/update.uc), as choices */
+const MODES = [
+	[ '1', _('Tell me'), _('Checks every 6 hours and shows an Update button. You decide when to install.'), 'activity' ],
+	[ '2', _('Install automatically'), _('Installs a version between 3 and 4 a.m., three days after it comes out. Internet and WiFi stop for about 5 minutes then.'), 'clock' ],
+	[ '0', _('Do not check'), _('Look for updates yourself under Settings › System.'), 'ban' ]
+];
+
 const NOTE = { New: _('New'), Fixed: _('Fixed'), Security: _('Security') };
 const FAILED = {
 	network: _('The router could not reach the update server. Check the Internet connection and try again.'),
@@ -34,9 +41,14 @@ const FAILED = {
 	download: _('The download did not finish. Check the Internet connection and try again.'),
 	image: _('The downloaded file failed the check and was thrown away.'),
 	install: _('The router could not start the installation.'),
-	busy: _('An update is already being installed.'),
+	busy: _('Another installation is running. Try again in a few minutes.'),
+	pending: _('A network change is waiting for your confirmation. Confirm or undo it, then update.'),
+	stalled: _('The update stopped without finishing. Restart the router, then check for updates again.'),
 	none: _('This update is no longer offered. Check for updates again.')
 };
+
+/* a download or check that reports nothing new for this long has died */
+const STALL = 180000;
 
 const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));
 const within = (p, ms) => Promise.race([ p, sleep(ms).then(() => { throw new Error('timeout'); }) ]);
@@ -57,6 +69,21 @@ return baseclass.extend({
 	status: () => callStatus(),
 	check: () => callCheck(),
 	message: (code) => FAILED[code] || FAILED.install,
+	MODES,
+
+	/* looks now and waits for the answer: the status after it */
+	async checkNow(was) {
+		let st = was || await this.status();
+		const before = st.checked;
+
+		await this.check();
+		for (let i = 0; i < 25 && st.checked == before; i++) {
+			await sleep(2000);
+			st = await this.status();
+		}
+
+		return st;
+	},
 
 	/* the changes of a version, under their headings */
 	notes(st) {
@@ -77,11 +104,7 @@ return baseclass.extend({
 		window.setInterval(() => this.screen || this.status().then((s) => s.busy && this.watch(s.progress?.version || s.version)).catch(() => {}), 15000);
 
 		if (st.auto && Date.now() / 1000 - (st.checked || 0) > STALE) {
-			await this.check();
-			for (let i = 0, was = st.checked; i < 20 && st.checked == was; i++) {
-				await sleep(2000);
-				st = await this.status();
-			}
+			st = await this.checkNow(st);
 		}
 		this.offer(st);
 	},
@@ -198,7 +221,7 @@ return baseclass.extend({
 		const s = this.screen = this.cover(version);
 		const head = _('Updating to ZentraOS %s').format(version);
 		const t0 = Date.now();
-		let installing = 0, gone = false;
+		let installing = 0, gone = false, mark = null, moved = Date.now();
 
 		s.show(head, _('Starting the update…'), 1);
 		for (;;) {
@@ -210,6 +233,19 @@ return baseclass.extend({
 			if (p?.phase == 'error' && p.version == version) {
 				this.screen = null;
 				return s.end('bad', _('The update failed'), this.message(p.error), _('Close'), () => window.location.reload());
+			}
+			/* the router answers, but the job that reports is gone */
+			if (st && !installing) {
+				const now = `${p?.phase} ${p?.time}`;
+
+				if (now != mark) {
+					mark = now;
+					moved = Date.now();
+				}
+				if (p?.phase != 'install' && Date.now() - moved > STALL) {
+					this.screen = null;
+					return s.end('bad', _('The update stopped'), this.message('stalled'), _('Close'), () => window.location.reload());
+				}
 			}
 			if (p?.phase == 'install' && !installing)
 				installing = Date.now();

@@ -13,6 +13,7 @@
 'require cortex.radio as radio';
 'require cortex.speedtest as speedtest';
 'require cortex.tzcountry as tzc';
+'require cortex.update as update';
 
 /*
  * The setup wizard (admin/setup): a guided first run through every area
@@ -106,7 +107,7 @@ return view.extend({
 		return Promise.all([
 			set.useStyles(),
 			set.quiet(callStatus(), null),
-			set.loadOpt([ 'network', 'wireless', 'dhcp', 'firewall', 'system', 'cortex', 'luci', 'dropbear', 'adblock-fast', 'upnpd' ]),
+			set.loadOpt([ 'network', 'wireless', 'dhcp', 'firewall', 'system', 'cortex', 'luci', 'dropbear', 'adblock-fast', 'upnpd', 'zentra-update' ]),
 			set.timezones(),
 			set.radios(),
 			set.ports(),
@@ -116,7 +117,8 @@ return view.extend({
 			chanai.settings(),
 			hw.offload(),
 			speedtest.schedule(),
-			set.pending()
+			set.pending(),
+			set.quiet(update.status(), null)
 		/* the radios' country list once wireless is loaded (each radio is
 		   tried: a wedged one lists nothing) */
 		]).then((r) => set.countries().then((countries) => r.concat([ countries ])));
@@ -126,7 +128,7 @@ return view.extend({
 	 * Everything the steps need, from the load results, without the DOM
 	 * (the smoke test calls this with stub data).
 	 */
-	prepare([ , st, , zones, radios, ports, ifaces, snap, ai, aiSettings, off, sched, pending, countries ]) {
+	prepare([ , st, , zones, radios, ports, ifaces, snap, ai, aiSettings, off, sched, pending, online, countries ]) {
 		const sys = uci.sections('system', 'system')[0] || {};
 		const lan = uci.get('network', 'lan');
 		const cidr = lan?.proto == 'static' ? set.cidr(lan) : null;
@@ -155,6 +157,7 @@ return view.extend({
 		this.aiSettings = aiSettings;
 		this.off = off;
 		this.sched = sched;
+		this.online = online;
 		this.pendingBefore = pending || 0;
 		this.radios = radio.devices(this.rinfo);
 		this.dhcpSid = dhcp?.['.name'] || null;
@@ -183,6 +186,7 @@ return view.extend({
 			country: uci.get(...tzc.COUNTRY) || this.radios.map((d) => d.country).filter(Boolean)[0] || '',
 			zonename: sys.zonename || 'UTC',
 			hostname: sys.hostname || 'Zentra',
+			auto: uci.get('zentra-update', 'main', 'auto') || '1',
 			wan: w,
 			wport: wport || '',
 			wvid: wvid || '',
@@ -888,9 +892,53 @@ return view.extend({
 			].filter(Boolean)
 		};
 
+		/* online updates: how new versions arrive, and a first look */
+		const auto = c.auto;
+		const updates = {
+			id: 'updates', icon: 'download', label: _('Updates'),
+			title: _('Software updates'),
+			intro: _('New versions of ZentraOS bring features and security fixes. They are downloaded only when they are installed, and your settings are kept.'),
+			when: () => !!this.online,
+			defaults: () => ({ auto }),
+			build: (f, d) => {
+				f.cards('auto', _('New versions'), d.auto, update.MODES);
+
+				const found = E('p', { 'class': 'u-muted', 'role': 'status' });
+				const look = async (ev) => {
+					const b = ev.currentTarget;
+
+					b.disabled = true;
+					dom.content(found, _('Checking for updates…'));
+					try {
+						const s = await update.checkNow();
+
+						dom.content(found, [ s.error ? _('Could not check. The router may not be online yet; it checks again after setup.')
+							: s.available ? _('ZentraOS %s is available. After setup, use the Update button at the top to install it.').format(s.version)
+							: _('ZentraOS %s is the newest version.').format(s.current) ]);
+					}
+					catch (e) {
+						console.warn('update check', e);
+						dom.content(found, _('The router did not answer. Try again.'));
+					}
+					b.disabled = false;
+				};
+
+				f.text(_('Installed: ZentraOS %s').format(this.online.current), E('div', {}, [
+					E('button', { 'type': 'button', 'class': 'btn', 'click': look }, [ _('Check Now') ]), found ]));
+			},
+			stage: (v) => {
+				if (v.auto != auto) {
+					if (!uci.get('zentra-update', 'main'))
+						uci.add('zentra-update', 'zentra-update', 'main');
+					set.put('zentra-update', 'main', 'auto', v.auto);
+				}
+			},
+			review: (v) => v.auto != auto ? [ [ _('Software updates'), update.MODES.find((m) => m[0] == v.auto)?.[1] ] ] : []
+		};
+
 		const review = { id: 'review', icon: 'list-checks', label: _('Review'), title: _('Review and apply'), review: () => [], stage: () => {} };
 		return (this.first && this.noPw ? [ password, region ] : [ region, password ])
-			.concat([ name, internet, wifi, local, perf, speed, security, review ]);
+			.concat([ name, internet, wifi, local, perf, speed, security, updates, review ]);
 	},
 
 	/* ---- staging (no DOM) ---- */

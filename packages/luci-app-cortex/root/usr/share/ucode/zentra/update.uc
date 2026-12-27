@@ -5,6 +5,7 @@
 'use strict';
 
 import * as fs from 'fs';
+import { router_env } from 'cortex.safeapply';
 
 export const REPO = 'https://github.com/Ismail-Saihan/ZentraOS';
 export const BOARD = 'imou,hx21';
@@ -13,6 +14,20 @@ export const DIR = '/var/run/zentra-update';
 export const SECTIONS = [ 'New', 'Fixed', 'Security' ];
 /* an update that died holds the router no longer than this, in seconds */
 export const BUSY_MAX = 1200;
+/* option auto of /etc/config/zentra-update: '1' only checks and tells */
+export const AUTO_OFF = '0';
+export const AUTO_INSTALL = '2';
+/* the local hour in which an automatic install starts */
+export const NIGHT_HOUR = 3;
+export const INSTALL_SECONDS = 1100;
+/* checks run every 6 hours, one of them in the night hour */
+export const CRON_HOURS = `${NIGHT_HOUR}-23/6`;
+/* an automatic install waits: for the power to have been steady, and for a
+ * release to be a few days old, so that a bad one can be withdrawn */
+export const NIGHT_UPTIME = 3600;
+export const NIGHT_AGE_DAYS = 3;
+/* a file in the upload place this young belongs to someone installing by hand */
+export const UPLOAD_HOLD = 900;
 
 /* "ZentraOS 2.4" -> "2.4" */
 export function version_of(text) {
@@ -66,4 +81,19 @@ export function busy(dir) {
 	const t = +(fs.readfile(`${dir ?? DIR}/busy`) ?? 0);
 
 	return t > 0 && time() - t < BUSY_MAX;
+};
+
+/* does a network change wait for its owner's confirmation? an update would
+ * keep it and lose the way back. dir: instead of safe apply's two places */
+export function unconfirmed(dir) {
+	const e = router_env(null);
+
+	return !!length(filter(dir ? [ dir ] : [ e.flash, e.ram ], (d) => fs.stat(`${d}/pending`) || fs.stat(`${d}/restore`)));
+};
+
+/* is the release of this date ("2026-12-28") at least days old? */
+export function aged(date, days, now) {
+	const m = match(date ?? '', /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/);
+
+	return !!m && (now ?? time()) - timegm({ year: +m[1], mon: +m[2], mday: +m[3] }) >= days * 86400;
 };

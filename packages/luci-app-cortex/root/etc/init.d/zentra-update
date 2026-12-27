@@ -1,14 +1,16 @@
 #!/bin/sh /etc/rc.common
 # Online updates: a small check every 6 hours, at a minute of this router's
-# own, and one shortly after start. Installing is only ever by hand.
+# own, and one shortly after start. The check in the night hour also installs,
+# if the owner chose that.
 
 START=96
 
 start() {
 	ucode -e 'import { crontab_update } from "cortex.common";
+		import { CRON_HOURS } from "zentra.update";
 		const m = (ord(hexenc(require("fs").readfile("/sys/class/net/eth1/address") ?? "a"), 0) * 7 + time()) % 60;
 		const old = require("fs").readfile("/etc/crontabs/root") ?? "";
-		if (index(old, "# zentra-update") < 0 && crontab_update(`${m} */6 * * * /usr/libexec/zentra-update cron # zentra-update`, "# zentra-update").changed)
+		if (index(old, ` ${CRON_HOURS} * * * /usr/libexec/zentra-update`) < 0 && crontab_update(`${m} ${CRON_HOURS} * * * /usr/libexec/zentra-update cron # zentra-update`, "# zentra-update").changed)
 			system("/etc/init.d/cron restart");'
 	(sleep 90; /usr/libexec/zentra-update cron) >/dev/null 2>&1 1000>&- &
 }

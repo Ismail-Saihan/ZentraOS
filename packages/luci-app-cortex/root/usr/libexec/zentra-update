@@ -2,7 +2,8 @@
 // ZentraOS online updates.
 //   check            fetch the version file of the newest release, accept it
 //                    only with our signature, note what it offers
-//   cron             check, when automatic checks are on
+//   cron             check, unless checks are off; in the night hour install
+//                    a new version, when the owner chose that
 //   install VERSION  download that version into RAM, compare, install it with
 //                    the settings kept (run by zentra-job)
 // The image is never stored on the flash and never fetched ahead of time.
@@ -12,13 +13,15 @@
 
 import * as fs from 'fs';
 import { cursor } from 'uci';
-import { UPLOAD, JOBS } from 'zentra.system';
-import { REPO, RELEASE, DIR, version_of, newer, manifest, busy } from 'zentra.update';
+import { UPLOAD, HELD, JOBS } from 'zentra.system';
+import { REPO, RELEASE, DIR, version_of, newer, manifest, busy, AUTO_OFF, AUTO_INSTALL, NIGHT_HOUR, INSTALL_SECONDS,
+	NIGHT_UPTIME, NIGHT_AGE_DAYS, UPLOAD_HOLD, unconfirmed, aged } from 'zentra.update';
 
 const env = (k, v) => getenv(k) ?? v;
 const dir = env('ZU_DIR', DIR), pub = env('ZU_PUB', '/usr/share/zentra/update.pub');
 const CURL = env('ZU_CURL', '/usr/bin/curl'), USIGN = env('ZU_USIGN', '/usr/bin/usign');
 const HELPER = env('ZU_HELPER', '/usr/libexec/zentra-system'), CRON = env('ZU_CRON', '/etc/init.d/cron');
+const RUNNER = env('ZU_RUNNER', '/usr/libexec/zentra-job');
 const image = env('ZU_IMAGE', UPLOAD.image), base = `${REPO}/releases/latest/download`;
 const current = () => version_of(trim(fs.readfile(env('ZU_RELEASE', RELEASE)) ?? ''));
 
@@ -63,6 +66,27 @@ function check() {
 	return r.error ? 1 : 0;
 }
 
+/* the choice 'install automatically', in the hour for it */
+function night(c) {
+	const s = get('status.json');
+	const hour = +env('ZU_HOUR', `${localtime().hour}`);
+
+	if (c.get('zentra-update', 'main', 'auto') != AUTO_INSTALL || hour != NIGHT_HOUR || !s?.version || s.error || !newer(s.version, current()))
+		return 0;
+	if (s.version == c.get('zentra-update', 'main', 'skip') || s.version == c.get('zentra-update', 'main', 'tried'))
+		return 0;
+	/* not right after a power cut, not a release of the last days, and not
+	 * while the owner has changes saved but not applied */
+	if (+split(fs.readfile(env('ZU_UPTIME', '/proc/uptime')) ?? '', ' ')[0] < NIGHT_UPTIME || !aged(s.date, NIGHT_AGE_DAYS))
+		return 0;
+	if (length(filter(fs.glob(env('ZU_HELD', '/var/run/rpcd/uci-*/*')), (f) => fs.stat(f)?.size > 0)))
+		return 0;
+
+	fs.unlink(`${dir}/progress.json`);
+
+	return system([ RUNNER, 'run', 'sys-update', `${INSTALL_SECONDS}`, env('ZU_SELF', '/usr/libexec/zentra-update'), 'install', s.version ]) ? 1 : 0;
+}
+
 function install(version) {
 	const step = (phase, percent, error) => put('progress.json', { phase, percent, version, error, time: time() });
 
@@ -70,16 +94,28 @@ function install(version) {
 		return 1;
 	fs.writefile(`${dir}/busy`, `${time()}`);
 
-	/* no scheduled task restarts or changes anything meanwhile */
-	system([ CRON, 'stop' ]);
+	/* cron is stopped only for the flashing: a download that dies leaves it */
+	let stopped = false;
 
 	const fail = (code) => {
 		fs.unlink(image);
 		step('error', 0, code);
 		fs.unlink(`${dir}/busy`);
-		system([ CRON, 'start' ]);
+		if (stopped)
+			system([ CRON, 'start' ]);
 		return 1;
 	};
+
+	/* never in a bad moment: a change on trial, a System job, or a file that
+	 * is being installed by hand (it is left alone) */
+	const jobs = env('ZU_JOBS', JOBS);
+	const young = (f) => time() - (fs.stat(f)?.mtime ?? 0) < UPLOAD_HOLD;
+	const refuse = (code) => (step('error', 0, code), fs.unlink(`${dir}/busy`), 1);
+
+	if (unconfirmed(env('ZU_PENDING', null)))
+		return refuse('pending');
+	if (length(filter(fs.glob(`${jobs}/sys-*.pid`), (f) => !match(f, /sys-update\.pid$/))) || young(image) || young(env('ZU_HELDFILE', HELD.image)))
+		return refuse('busy');
 
 	step('download', 0);
 
@@ -120,10 +156,26 @@ function install(version) {
 	catch (e) { c = null; }
 	p?.close();
 
-	if (!c?.ok || !c.keep || c.sha256 != r.sha256)
+	if (!c?.ok || !c.keep || c.sha256 != r.sha256) {
+		fs.unlink(env('ZU_HELDFILE', HELD.image));
 		return fail('image');
+	}
 
 	step('install', 100);
+
+	/* asked again: the download takes a while */
+	if (unconfirmed(env('ZU_PENDING', null)))
+		return fail('pending');
+
+	/* no scheduled task restarts or changes anything meanwhile */
+	system([ CRON, 'stop' ]);
+	stopped = true;
+
+	/* the night's automatic install flashes a version only once */
+	const uci = cursor();
+
+	uci.set('zentra-update', 'main', 'tried', version);
+	uci.commit('zentra-update');
 	if (system([ HELPER, 'flash', r.sha256, 'keep' ]))
 		return fail('install');
 
@@ -139,10 +191,25 @@ if (cmd == 'check')
 if (cmd == 'cron') {
 	const c = cursor();
 
-	exit(c.get('zentra-update', 'main', 'auto') == '0' || busy(dir) ? 0 : check());
+	if (c.get('zentra-update', 'main', 'auto') == AUTO_OFF || busy(dir))
+		exit(0);
+
+	const rc = check();
+
+	exit(rc || night(c));
 }
-if (cmd == 'install' && version_of(ARGV[1]) == ARGV[1])
-	exit(install(ARGV[1]));
+if (cmd == 'install' && version_of(ARGV[1]) == ARGV[1]) {
+	let rc = 1;
+
+	try { rc = install(ARGV[1]); }
+	catch (e) {
+		warn(`zentra-update: ${e}\n`);
+		put('progress.json', { phase: 'error', percent: 0, version: ARGV[1], error: 'install', time: time() });
+		fs.unlink(`${dir}/busy`);
+		system([ CRON, 'start' ]);
+	}
+	exit(rc);
+}
 
 warn('usage: zentra-update check | cron | install VERSION\n');
 exit(2);

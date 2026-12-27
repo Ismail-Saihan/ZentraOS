@@ -3,6 +3,17 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
+## 2.5 - 2026-12-28
+
+### New
+- Setup has a Software Updates step, with a Check Now button.
+- Choose how new versions arrive: be told, install automatically at night, or do not check.
+
+### Fixed
+- No update while a network change waits for confirmation, or while another installation runs.
+- An update that stops is now reported instead of staying on screen.
+- Automatic installs wait an hour after power returns and three days after a release.
+
 ## 2.4 - 2026-12-28
 ### New
 - Online updates: the router tells you when a new version is out, shows what changed and installs it when you say so.

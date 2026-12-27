@@ -161,8 +161,9 @@ const chanai = Object.assign(Object.create(Object.getPrototypeOf(chanaiReal)), c
 const wan = load('cortex/wan.js', { baseclass: Base, uci: uciProxy, set, vlan, vui });
 const radio = load('cortex/radio.js', { baseclass: Base, uci: uciProxy, data, set, chanai });
 const tzc = load('cortex/tzcountry.js', { baseclass: Base });
+const update = load('cortex/update.js', { baseclass: Base, dom, poll: { stop() {} }, rpc, ui, data });
 function wizard() {
-	return load('view/cortex/setup.js', { view, dom, uci: uciProxy, ui, rpc, request: {}, data, set, hw, wan, vui, chanai, radio, speedtest, tzc });
+	return load('view/cortex/setup.js', { view, dom, uci: uciProxy, ui, rpc, request: {}, data, set, hw, wan, vui, chanai, radio, speedtest, tzc, update });
 }
 
 /* ---- fixtures ---- */
@@ -208,6 +209,7 @@ function loadResults(st) {
 		{ radios: [] }, { enabled: false }, { software: true, hardware: true, hardware_driver: true },
 		{ enabled: false, interval: 'daily', hours: 6, weekday: 0, time: '03:00' },
 		0,
+		{ current: '2.4', available: false },
 		[ { iso3166: 'IN', country: 'India' }, { iso3166: 'DE', country: 'Germany' } ] ];
 }
 
@@ -235,6 +237,24 @@ const sec = (conf, sid) => uci.get(conf, sid);
 	check(w.strength('Correct Horse Battery 9') == 4, 'strength: long and mixed is strong');
 }
 
+/* ---- the updates step: how new versions arrive ---- */
+{
+	uci = new Uci(FRESH);
+	const w = wizard();
+
+	w.prepare(loadResults({ done: false, password_set: false, hwnat: true }));
+	const step = w.steps.find((s) => s.id == 'updates');
+
+	check(step.defaults().auto == '1', 'updates: told of new versions unless chosen otherwise');
+	step.stage({ auto: '2' });
+	check(sec('zentra-update', 'main')?.auto == '2', 'updates: install automatically is staged');
+	check(step.review({ auto: '2' })[0]?.[1] == 'Install automatically', 'updates: in the review');
+	const r = loadResults({ done: false, password_set: false, hwnat: true });
+	r[r.length - 2] = null;
+	w.prepare(r);
+	check(!w.steps.find((s) => s.id == 'updates'), 'updates: no step without the updater');
+}
+
 /* ---- 2. a fresh release router, every step confirmed ---- */
 {
 	uci = new Uci(FRESH);
@@ -244,7 +264,7 @@ const sec = (conf, sid) => uci.get(conf, sid);
 	w.prepare(loadResults({ done: false, password_set: false, hwnat: true }));
 
 	const ids = w.steps.map((s) => s.id);
-	check(ids.join(',') == 'password,region,name,internet,wifi,local,perf,speedtest,security,review', `fresh step order (${ids})`);
+	check(ids.join(',') == 'password,region,name,internet,wifi,local,perf,speedtest,security,updates,review', `fresh step order (${ids})`);
 	check(w.steps[0].id == 'password' && !w.steps[0].required, 'password step first, but it can be skipped');
 	check(w.first === true, 'first run');
 
@@ -303,6 +323,7 @@ const sec = (conf, sid) => uci.get(conf, sid);
 	check(rev.local.lines.length == 0 && !rev.local.kept, 'review: local network unchanged');
 	check(rev.perf.lines.length == 0, 'review: performance unchanged');
 	check(rev.security.lines.length == 1, 'review: ad blocking');
+	check(rev.updates.lines.length == 0, 'review: updates left as they are');
 
 	/* the review step itself: each row's chip reads its word, not an
 	   array turned into text ("[object SVGSVGElement],Changes") */

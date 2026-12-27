@@ -27,7 +27,7 @@ import { cursor } from 'uci';
 import { connect } from 'ubus';
 import { init_enabled, process_list, conntrack_list } from 'luci.sys';
 import { CRONTAB } from 'cortex.common';
-import { busy } from 'zentra.update';
+import { busy, unconfirmed } from 'zentra.update';
 import { UPLOAD, HELD, JOBS, SERVICES, TASKS, DIAG_LIMIT, DNS_TYPES, PING_MAX, is_net, job_ok, service_problem, service_used, diag_argv, connections,
 	flash_size, parse_key, key_problem, key_drop, parse_task, task_line } from 'zentra.system';
 
@@ -37,6 +37,8 @@ const RUNNER = '/usr/libexec/zentra-job';
 
 /* nothing else is changed while an update is being installed */
 const unlessUpdating = (fn) => (req) => busy() ? { error: 'updating' } : fn(req);
+/* nor is the system restarted while a change can still be taken back */
+const unlessOnTrial = (fn) => unlessUpdating((req) => unconfirmed() ? { error: 'pending' } : fn(req));
 
 function start(kind, limit, argv) {
 	const rnd = fs.open('/dev/urandom', 'r');
@@ -236,12 +238,12 @@ const methods = {
 	},
 
 	image_check: {
-		call: () => start('sys', 120, [ HELPER, 'check-image' ])
+		call: unlessUpdating(() => start('sys', 120, [ HELPER, 'check-image' ]))
 	},
 
 	image_flash: {
 		args: { sha256: '', keep: true },
-		call: unlessUpdating((req) => start('sys', 300, [ HELPER, 'flash', `${req.args.sha256}`, req.args.keep === false ? 'clean' : 'keep' ]))
+		call: unlessOnTrial((req) => start('sys', 300, [ HELPER, 'flash', `${req.args.sha256}`, req.args.keep === false ? 'clean' : 'keep' ]))
 	},
 
 	backup_check: {
@@ -250,7 +252,7 @@ const methods = {
 
 	backup_restore: {
 		args: { sha256: '' },
-		call: unlessUpdating((req) => start('sys', 120, [ HELPER, 'restore', `${req.args.sha256}` ]))
+		call: unlessOnTrial((req) => start('sys', 120, [ HELPER, 'restore', `${req.args.sha256}` ]))
 	},
 
 	factory_reset: {
@@ -260,7 +262,7 @@ const methods = {
 
 	discard: {
 		args: { kind: '' },
-		call: function(req) {
+		call: unlessUpdating((req) => {
 			const kind = req.args.kind;
 
 			if (!(kind in [ 'image', 'backup' ]))
@@ -270,7 +272,7 @@ const methods = {
 				fs.unlink(f);
 
 			return { ok: true };
-		}
+		})
 	}
 };
 

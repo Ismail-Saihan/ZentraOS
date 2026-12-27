@@ -26,6 +26,7 @@ const ERROR = {
 	unchecked: _('The file has to be checked again. Choose it once more.'),
 	keep: _('This image cannot take over the settings.'),
 	updating: _('An update is being installed. Try again when it is done.'),
+	pending: _('A network change is waiting for your confirmation. Confirm or undo it first.'),
 	archive: _('This file is not a readable backup.'),
 	nobackup: _('This archive holds no router settings.'),
 	unsafe: _('This archive holds unsafe file names and was refused.'),

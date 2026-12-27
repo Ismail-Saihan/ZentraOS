@@ -55,28 +55,24 @@ return view.extend({
 		const check = async (s) => {
 			draw(s, _('Checking for updates…'));
 			try {
-				await update.check();
-				let now = s;
-				for (let i = 0; i < 25 && now.checked == s.checked; i++) {
-					await sys.wait(2000);
-					now = await update.status();
-				}
-				draw(now);
+				draw(await update.checkNow(s));
 			}
 			catch (e) { draw(s); sys.notify(e); }
 		};
-		const auto = E('input', { 'type': 'checkbox', 'change': async () => {
-			uci.set('zentra-update', 'main', 'auto', auto.checked ? '1' : '0');
+		const mode = E('select', { 'class': 'cbi-input-select', 'aria-label': _('New Versions'), 'change': async () => {
+			uci.set('zentra-update', 'main', 'auto', mode.value);
+			explain();
 			await uci.save();
 			set.staged();
-		} });
+		} }, update.MODES.map(([ v, label ]) => E('option', { 'value': v }, [ label ])));
+		const text = E('div');
+		const explain = () => dom.content(text, [ sys.help(update.MODES.find((m) => m[0] == mode.value)?.[2] || '') ]);
 
-		auto.checked = uci.get('zentra-update', 'main', 'auto') != '0';
+		mode.value = uci.get('zentra-update', 'main', 'auto') || '1';
+		explain();
 		draw(st);
 
-		return sys.section('update', _('Software Update'), [ box,
-			sys.row(_('Automatic Check'), [ E('label', {}, [ auto, ' ', _('Look for new versions every 6 hours') ]),
-				sys.help(_('Nothing is downloaded or installed until you press Update Now.')) ]) ]);
+		return sys.section('update', _('Software Update'), [ box, sys.row(_('New Versions'), [ mode, text ]) ]);
 	},
 
 	async install(file) {
