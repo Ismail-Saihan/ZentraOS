@@ -1,0 +1,225 @@
+{
+	"luci-app-cortex": {
+		"description": "Grant access to the main pages (dashboard, devices, clients, ports, topology, insights, events), client actions and names, and the settings pages; pages of one area with a file of their own (zentra-*.json) add theirs",
+		"read": {
+			"ubus": {
+				"session": [
+					"access"
+				],
+				"system": [
+					"board",
+					"info"
+				],
+				"network.interface": [
+					"dump"
+				],
+				"network.device": [
+					"status"
+				],
+				"cortex.live": [
+					":subscribe",
+					"sample"
+				],
+				"cortex.isp": [
+					"status",
+					"wans"
+				],
+				"network.wireless": [
+					"status"
+				],
+				"luci-rpc": [
+					"getNetworkDevices",
+					"getWirelessDevices",
+					"getHostHints",
+					"getDHCPLeases"
+				],
+				"luci": [
+					"getBuiltinEthernetPorts",
+					"getTimezones"
+				],
+				"iwinfo": [
+					"info",
+					"assoclist",
+					"freqlist",
+					"txpowerlist",
+					"countrylist"
+				],
+				"file": [
+					"read",
+					"list",
+					"exec"
+				],
+				"uci": [
+					"get",
+					"changes"
+				],
+				"cortex.clientid": [
+					"list",
+					"history",
+					"get_settings"
+				],
+				"cortex.hw": [
+					"offload"
+				],
+				"cortex.health": [
+					"status"
+				]
+			},
+			"file": {
+				"/sys/devices/system/cpu/online": [
+					"read"
+				],
+				"/sys/class/net/*/brforward": [
+					"read"
+				],
+				"/sys/class/net/*/brif": [
+					"list"
+				],
+				"/sys/class/net/*/brif/*/port_no": [
+					"read"
+				],
+				"/sys/devices/virtual/net/*/brforward": [
+					"read"
+				],
+				"/sys/devices/virtual/net/*/brif": [
+					"list"
+				],
+				"/sys/devices/*/brport/port_no": [
+					"read"
+				],
+				"/usr/sbin/nlbw -c json -g mac": [
+					"exec"
+				],
+				"/usr/bin/rrdtool fetch /tmp/rrd/*": [
+					"exec"
+				],
+				"/usr/libexec/zentra-traffic periods": [
+					"exec"
+				],
+				"/usr/libexec/zentra-traffic download *": [
+					"exec"
+				],
+				"/usr/share/nlbwmon/protocols": [
+					"read"
+				],
+				"/sbin/logread": [
+					"exec"
+				],
+				"/sbin/ip -[46] route show table all": [
+					"exec"
+				],
+				"/var/run/banIP/banIP.runtime.json": [
+					"read"
+				],
+				"/tmp/run/banIP/banIP.runtime.json": [
+					"read"
+				],
+				"/proc/stat": [
+					"read"
+				],
+				"/usr/sbin/cortex-present": [
+					"exec"
+				]
+			},
+			"uci": [
+				"network",
+				"dhcp",
+				"firewall",
+				"wireless",
+				"system",
+				"luci",
+				"sqm",
+				"upnpd",
+				"dropbear",
+				"uhttpd",
+				"cortex-limit",
+				"cortex-led",
+				"banip",
+				"nlbwmon"
+			],
+			"cgi-io": [
+				"exec"
+			]
+		},
+		"write": {
+			"ubus": {
+				"hostapd.*": [
+					"del_client"
+				],
+				"iwinfo": [
+					"scan"
+				],
+				"uci": [
+					"add",
+					"set",
+					"delete",
+					"order",
+					"rename",
+					"revert"
+				],
+				"cortex.clientid": [
+					"refresh"
+				],
+				"cortex.wan": [
+					"upstream6"
+				],
+				"luci": [
+					"setPassword"
+				],
+				"system": [
+					"reboot"
+				]
+			},
+			"uci": [
+				"dhcp",
+				"firewall",
+				"network",
+				"wireless",
+				"system",
+				"luci",
+				"sqm",
+				"upnpd",
+				"dropbear",
+				"uhttpd",
+				"cortex-limit",
+				"cortex-led",
+				"banip",
+				"nlbwmon"
+			]
+		}
+	},
+	"luci-app-cortex-setup": {
+		"description": "Grant access to the Cortex setup wizard: first-run state, the WiFi country list, and the settings it offers (SSH, ad blocking, UPnP, language)",
+		"read": {
+			"ubus": {
+				"cortex.setup": [
+					"status"
+				],
+				"iwinfo": [
+					"countrylist"
+				]
+			},
+			"uci": [
+				"cortex",
+				"dropbear",
+				"luci",
+				"adblock-fast",
+				"upnpd"
+			]
+		},
+		"write": {
+			"ubus": {
+				"cortex.setup": [
+					"set_done"
+				]
+			},
+			"uci": [
+				"cortex",
+				"dropbear",
+				"luci",
+				"adblock-fast",
+				"upnpd"
+			]
+		}
+	}
+}

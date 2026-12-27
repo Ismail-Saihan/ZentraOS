@@ -1,0 +1,69 @@
+#!/bin/sh /etc/rc.common
+# Makes CyberSecure > Content Filter changes take effect. adblock-fast does
+# not rebuild when a list is switched, added or changed, and only watches
+# its settings once it has started.
+
+START=96
+USE_PROCD=1
+EXTRA_COMMANDS="update schedule"
+EXTRA_HELP="	update	download the block lists of the content filter and of the threat filter again
+	schedule	put the update schedule (uci cortex.lists) into the crontab"
+SIG=/var/run/cortex-filter.sig
+ADB=/etc/init.d/adblock-fast
+BAN=/etc/init.d/banip
+
+# everything that decides what is blocked; not "size", which the service
+# itself writes after each download
+settings() {
+	uci -c /etc/config show adblock-fast | grep -E "\.(enabled|url|action|blocked_domain|allowed_domain)=" | md5sum | cut -d" " -f1
+}
+
+start_service() {
+	settings > "$SIG"
+}
+
+reload_service() {
+	local new old
+	new=$(settings)
+	old=$(cat "$SIG" 2>/dev/null)
+	[ "$new" = "$old" ] && return 0
+	echo "$new" > "$SIG"
+	[ -x "$ADB" ] || return 0
+	# after the page has confirmed its change: rebuilding is CPU heavy
+	if [ "$(uci -q get adblock-fast.config.enabled)" = 1 ]; then
+		$ADB enabled || $ADB enable
+		( sleep 20; $ADB dl >/dev/null 2>&1 || logger -t cortex-filter "The content filter could not load its lists" ) >/dev/null 2>&1 1000>&- &
+	else
+		$ADB stop >/dev/null 2>&1
+	fi
+}
+
+# run by the update schedule
+update() {
+	[ "$(uci -q get adblock-fast.config.enabled)" = 1 ] && [ -x "$ADB" ] && $ADB dl
+	[ "$(uci -q get banip.global.ban_enabled)" = 1 ] && [ -x "$BAN" ] && $BAN reload
+	return 0
+}
+
+# cortex.lists { mode, hour, minute, weekday }, from CyberSecure > List
+# Updates; a router without it keeps the crontab it has
+schedule() {
+	[ "$(uci -q get cortex.lists)" = lists ] || return 0
+	ucode -e '
+		import { cursor } from "uci";
+		import { cron_line, schedule_of, CRON_TAG } from "cortex.sec";
+		import { crontab_update } from "cortex.common";
+
+		const line = cron_line(schedule_of(cursor().get_all("cortex", "lists")));
+
+		if (line === false || !crontab_update(line, CRON_TAG).ok)
+			exit(1);
+	' || { logger -t cortex-filter "The update schedule could not be set"; return 1; }
+	# cron does not run while the crontab is empty
+	[ "$(uci -q get cortex.lists.mode)" = off ] || /etc/init.d/cron running || { /etc/init.d/cron enable; /etc/init.d/cron start; }
+}
+
+service_triggers() {
+	procd_add_config_trigger "config.change" "cortex" /etc/init.d/cortex-filter schedule
+	procd_add_reload_trigger adblock-fast
+}

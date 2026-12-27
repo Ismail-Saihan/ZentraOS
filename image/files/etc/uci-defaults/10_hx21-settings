@@ -1,0 +1,94 @@
+#!/bin/sh
+# This HX21's own settings, so they come back after a factory reset.
+# Only values still at the factory defaults are changed, and only once
+# (the marker is in /etc/config/cortex, which upgrades keep).
+[ -f /etc/config/cortex ] || touch /etc/config/cortex
+[ "$(uci -q get cortex.hx21)" = hx21 ] && exit 0
+
+# the radios may still be probing on first boot
+n=0
+while ! uci -q get wireless.radio1 >/dev/null; do
+	/sbin/wifi config
+	n=$((n + 1)); [ "$n" -ge 20 ] && exit 1
+	sleep 1
+done
+
+if [ "$(uci -q get wireless.default_radio0.ssid)" = OpenWrt ] &&
+   [ "$(uci -q get wireless.default_radio1.ssid)" = OpenWrt ]; then
+	for r in radio0 radio1; do
+		uci set wireless.$r.country=BD
+		uci set wireless.$r.disabled=0
+		uci set wireless.default_$r.disabled=0
+		uci set wireless.default_$r.encryption=none
+	done
+	uci set wireless.radio0.channel=1
+	uci set wireless.radio1.channel=149
+	uci set wireless.default_radio0.ssid='HX21-2.4G'
+	uci set wireless.default_radio1.ssid='HX21-5G'
+	uci commit wireless
+	# read by 99_hx21-setup
+	uci set cortex.fresh=fresh
+fi
+
+if [ "$(uci -q get system.@system[0].zonename)" = UTC ]; then
+	uci set system.@system[0].zonename='Asia/Dhaka'
+	uci set system.@system[0].timezone='<+06>-6'
+	uci commit system
+fi
+
+if [ "$(uci -q get system.@system[0].hostname)" = OpenWrt ]; then
+	uci set system.@system[0].hostname='Zentra-HX21'
+	uci commit system
+fi
+
+# banIP ships off; no automatic bans for mistyped logins
+if [ -f /etc/config/banip ]; then
+	uci -q delete banip.global.ban_logterm
+	uci commit banip
+fi
+
+# content filter: category lists on, devices with own DNS redirected
+if [ -f /etc/config/adblock-fast ] && ! uci -q get adblock-fast.cortex_ads >/dev/null; then
+# The content filter's category lists, one adblock-fast section each.
+H=https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard
+S=https://cdn.jsdelivr.net/gh/StevenBlack/hosts/alternates
+cat_list() {
+	uci set adblock-fast.$1=file_url
+	uci set adblock-fast.$1.name="$2"
+	uci set adblock-fast.$1.url="$3"
+	uci set adblock-fast.$1.action=block
+	uci set adblock-fast.$1.enabled=1
+}
+cat_list cortex_ads 'Ads and trackers' $H/light-onlydomains.txt
+cat_list cortex_malware 'Malware and scam sites' $H/tif.mini-onlydomains.txt
+cat_list cortex_adult 'Adult content' $S/porn-only/hosts
+cat_list cortex_gambling 'Gambling' $S/gambling-only/hosts
+cat_list cortex_social 'Social media' $S/social-only/hosts
+uci set adblock-fast.config.enabled=1
+uci commit adblock-fast
+# devices with their own DNS server are answered by the router
+for r in cortex_dns_redirect cortex_dot_block; do
+	uci -q get firewall.$r >/dev/null && uci set firewall.$r.enabled=1
+done
+uci commit firewall
+/etc/init.d/adblock-fast enable
+fi
+
+# live client rates
+if [ -f /etc/config/nlbwmon ]; then
+	uci set nlbwmon.@nlbwmon[0].refresh_interval=3s
+	uci commit nlbwmon
+fi
+
+# log scheduled jobs only when they fail: one runs every minute
+uci set system.@system[0].cronloglevel=9
+uci commit system
+
+# Encrypted DNS stays off until switched on in CyberSecure
+uci -q get cortex.doh >/dev/null || uci set cortex.doh=doh
+uci set cortex.doh.enabled=0
+[ -x /etc/init.d/https-dns-proxy ] && /etc/init.d/https-dns-proxy disable
+
+uci set cortex.hx21=hx21
+uci commit cortex
+exit 0

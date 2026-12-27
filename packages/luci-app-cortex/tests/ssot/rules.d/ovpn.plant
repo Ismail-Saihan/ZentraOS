@@ -1,0 +1,2 @@
+const RUN = '/var/run/zentra-ovpn';
+const PORT = 1194;

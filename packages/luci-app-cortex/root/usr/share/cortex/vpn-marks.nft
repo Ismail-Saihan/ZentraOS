@@ -1,0 +1,19 @@
+# Devices and ports of a VPN (cortex/wgtun.js): one mark bit per VPN, 24 to 30.
+# A connection keeps the bit of its first packet, and the answers go the way
+# the connection came: back into the VPN, or to the Internet for a port
+# forward to a device that otherwise uses the VPN.
+ct direction reply meta mark set meta mark and 0x80ffffff
+ct direction original meta mark and 0x1000000 != 0 ct mark set ct mark or 0x1000000
+ct direction original meta mark and 0x2000000 != 0 ct mark set ct mark or 0x2000000
+ct direction original meta mark and 0x4000000 != 0 ct mark set ct mark or 0x4000000
+ct direction original meta mark and 0x8000000 != 0 ct mark set ct mark or 0x8000000
+ct direction original meta mark and 0x10000000 != 0 ct mark set ct mark or 0x10000000
+ct direction original meta mark and 0x20000000 != 0 ct mark set ct mark or 0x20000000
+ct direction original meta mark and 0x40000000 != 0 ct mark set ct mark or 0x40000000
+ct direction reply ct mark and 0x1000000 != 0 meta mark set meta mark or 0x1000000
+ct direction reply ct mark and 0x2000000 != 0 meta mark set meta mark or 0x2000000
+ct direction reply ct mark and 0x4000000 != 0 meta mark set meta mark or 0x4000000
+ct direction reply ct mark and 0x8000000 != 0 meta mark set meta mark or 0x8000000
+ct direction reply ct mark and 0x10000000 != 0 meta mark set meta mark or 0x10000000
+ct direction reply ct mark and 0x20000000 != 0 meta mark set meta mark or 0x20000000
+ct direction reply ct mark and 0x40000000 != 0 meta mark set meta mark or 0x40000000

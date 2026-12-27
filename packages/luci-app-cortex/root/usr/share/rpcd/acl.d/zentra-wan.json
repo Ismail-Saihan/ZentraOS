@@ -1,0 +1,31 @@
+{
+	"zentra-wan": {
+		"description": "Grant access to the Internet, WiFi and VPN settings: connections and their renew and release, Dynamic DNS (the page never shows a sign-in), UPnP and its open ports, WiFi networks, radios and schedule, and WireGuard servers, clients and tunnels",
+		"read": {
+			"ubus": {
+				"zentra.wan": [ "ddns_status", "upnp_status" ],
+				"cortex.hw": [ "offload" ],
+				"cortex.isp": [ "status", "wans" ],
+				"network.interface": [ "dump" ],
+				"network.wireless": [ "status" ],
+				"network.device": [ "status" ],
+				"iwinfo": [ "info", "assoclist", "freqlist", "txpowerlist", "countrylist" ],
+				"luci-rpc": [ "getNetworkDevices", "getWirelessDevices", "getHostHints", "getDHCPLeases" ],
+				"luci": [ "getBuiltinEthernetPorts", "getFeatures" ],
+				"luci.wireguard": [ "getWgInstances" ],
+				"uci": [ "get", "changes" ]
+			},
+			"uci": [ "network", "wireless", "firewall", "dhcp", "system", "upnpd", "ddns", "cortex" ]
+		},
+		"write": {
+			"ubus": {
+				"zentra.wan": [ "ddns_save", "ddns_remove", "ddns_update", "ddns_clear", "upnp_remove", "connection" ],
+				"cortex.wan": [ "upstream6" ],
+				"iwinfo": [ "scan" ],
+				"luci.wireguard": [ "generateKeyPair", "getPublicAndPrivateKeyFromPrivate", "generatePsk" ],
+				"uci": [ "add", "set", "delete", "order", "rename", "revert" ]
+			},
+			"uci": [ "network", "wireless", "firewall", "dhcp", "system", "upnpd", "ddns", "cortex" ]
+		}
+	}
+}

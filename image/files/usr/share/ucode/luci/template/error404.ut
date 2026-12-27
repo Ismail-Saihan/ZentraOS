@@ -1,0 +1,14 @@
+{#
+ Copyright 2008 Steven Barth <steven@midlink.org>
+ Copyright 2008-2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+ Changed for ZentraOS: plain words and a way back.
+-#}
+
+{% include('header') %}
+
+<h2 name="content">{{ _('Page not found') }}</h2>
+<p>{{ _('There is no page at this address. It may have moved in this version; look for it in the menu.') }}</p>
+<p><a class="btn" href="{{ dispatcher.build_url('admin') }}">{{ _('Go to the Dashboard') }}</a></p>
+
+{% include('footer') %}

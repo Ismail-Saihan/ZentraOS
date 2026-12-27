@@ -1,0 +1,2 @@
+# the light schedule waits for a synced clock
+[ "$ACTION" = unsync ] || touch /tmp/cortex-led.synced

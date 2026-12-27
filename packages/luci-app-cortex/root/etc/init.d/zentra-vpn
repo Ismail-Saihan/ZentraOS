@@ -1,0 +1,45 @@
+#!/bin/sh /etc/rc.common
+# What netifd does not do itself for Settings > VPN:
+# - people of a VPN server that were added, changed or revoked: netifd reads
+#   the wireguard_<interface> and openvpn_<interface> sections only when it
+#   sets the interface up. Compares them with what was set up last and sets
+#   up again only the interfaces concerned.
+# - a new try for a VPN that had stopped because of its password or file.
+# - on/off times, and the files of OpenVPN connections that were removed
+#   (later, so that a change that is rolled back finds them again).
+
+START=99
+USE_PROCD=1
+STATE=/var/run/zentra-vpn
+OVPN=/usr/libexec/zentra-ovpn
+
+peers() {
+	uci -q -X show network | awk -v t="$1" -F'[.=]' '$3 == t { id[$2] = 1 } ($2 in id)' | md5sum | cut -d' ' -f1
+}
+
+check() {
+	local iface=$1 proto now
+	config_get proto "$iface" proto
+	case "$proto" in wireguard|openvpn) ;; *) return 0 ;; esac
+	now=$(peers "${proto}_$iface")
+	if [ -s "$STATE/$iface" ] && [ "$(cat "$STATE/$iface")" != "$now" ]; then
+		logger -t zentra-vpn "clients of $iface changed"
+		ifup "$iface"
+	fi
+	echo "$now" > "$STATE/$iface"
+}
+
+start_service() {
+	mkdir -p "$STATE"
+	config_load network
+	config_foreach check interface
+	$OVPN schedule setup
+	$OVPN retry
+	# without the output of the caller and without the lock of this service
+	# (1000, procd.sh): every later change of settings would wait for it
+	( [ ! -d /etc/openvpn/zentra ] || $OVPN clean 150 ) </dev/null >/dev/null 2>&1 1000>&- &
+}
+
+service_triggers() {
+	procd_add_reload_trigger network
+}

@@ -1,0 +1,6 @@
+for p in lan1 lan2 lan3 lan4 wan; do
+const DIR = '/tmp/cortex-report';
+_('Include a 10-second phone (SIP) trace')
+Math.round(st.size / 1024)
+const callCheck = rpc.declare({ object: 'cortex.update', method: 'check' });
+const t0 = sv.time || '03:00';

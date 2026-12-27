@@ -1,0 +1,564 @@
+#!/usr/bin/ucode -S
+// cortex-live: live traffic counters for the Cortex pages, pushed to the
+// browser as server-sent events (HX21 version).
+//
+// Publishes the ubus object cortex.live. While at least one client is
+// subscribed (uhttpd forwards a subscription per browser tab from
+// GET /ubus/subscribe/cortex.live, after checking the session's ACL), it
+// sends a "rates" notification every PERIOD ms:
+//   { t: <router monotonic ms>, period: PERIOD,
+//     d: { <netdev>: [ rx_bytes, tx_bytes ], ... },
+//     c: { <MAC>: [ up_bytes, down_bytes ], ... } }     (once per CLIENT_MS)
+// The browser computes the rates from consecutive samples using t.
+// The devices are counted all the time, more slowly while nobody watches:
+// USAGE feeds Data Usage and the history per device (cortex-clientid), as the
+// kernel's own accounting misses fast uploads that the hardware forwards.
+// "sample" returns one sample of d on request.
+//
+// d: LAN ports come from the switch's own counters (ethtool), because
+//    hardware-offloaded traffic never passes the processor.
+// c: internet traffic per device, whatever path it takes:
+//    - through the processor (also software offload): nftables counters per
+//      MAC on the LAN bridge ports, table netdev cortex_rate;
+//    - in hardware: the byte counts of the packet engine's connections.
+//    A packet takes one path only. Traffic between local addresses is left out.
+//    The engine leaves the unread bytes of a finished connection in its slot,
+//    and the next connection there starts with them. So the slots are read at
+//    every tick, and the devices never get more than the internet ports carried.
+//
+// Every minute it also writes COUNTERS for the history graphs (collectd).
+//
+// Licensed to the public under the Apache License 2.0.
+
+'use strict';
+
+import * as ubus from 'ubus';
+import * as uloop from 'uloop';
+import * as rtnl from 'rtnl';
+import { lsdir, readfile, writefile, rename, access, popen } from 'fs';
+
+const PERIOD = 250;
+const CLIENT_MS = 1000;
+const IDLE_PERIOD = 500;
+const IDLE_CLIENT_MS = 3000;
+const USAGE_MS = 3000;
+const USAGE = '/var/run/cortex-usage';
+const LAYOUT_MS = 10000;
+const HISTORY_MS = 60000;
+const MAX_MACS = 2048;    // more are made up: the ones that moved least go
+const COUNTERS = '/var/run/cortex-counters';
+const PPE = [ '/sys/kernel/debug/ppe0/bind', '/sys/kernel/debug/ppe1/bind' ];
+const SKIP = /^(lo|ifb[0-9]*|sit[0-9]*|ip6tnl[0-9]*|gre[0-9]*|gretap[0-9]*|erspan[0-9]*|ip6gre[0-9]*|teql[0-9]*)$/;
+
+const conn = ubus.connect();
+
+if (!conn)
+	die('cortex-live: no ubus connection');
+
+function now_ms() {
+	const c = clock(true);
+
+	return c[0] * 1000 + int(c[1] / 1000000);
+}
+
+function run(cmd) {
+	const p = popen(cmd, 'r');
+	const out = p?.read('all') ?? '';
+
+	p?.close();
+
+	return out;
+}
+
+/* ------------------------------------------------------- network devices */
+
+const mib = {};
+
+/* [ rx, tx ] from the switch for one of its ports, null for any other device */
+function switch_bytes(n) {
+	if (index(readfile(`/sys/class/net/${n}/uevent`) ?? '', 'DEVTYPE=dsa') < 0)
+		return null;
+
+	/* an unplugged port does not move: no need to ask again */
+	if (mib[n] && trim(readfile(`/sys/class/net/${n}/carrier`) ?? '') != '1')
+		return mib[n];
+
+	const out = run(`ethtool -S ${n} 2>/dev/null`);
+	const rx = match(out, /RxBytes: ([0-9]+)/), tx = match(out, /TxBytes: ([0-9]+)/);
+
+	if (rx && tx)
+		mib[n] = [ +rx[1], +tx[1] ];
+
+	return mib[n] ?? null;
+}
+
+function devices() {
+	const d = {};
+
+	for (let n in lsdir('/sys/class/net') ?? []) {
+		if (match(n, SKIP))
+			continue;
+
+		const rx = readfile(`/sys/class/net/${n}/statistics/rx_bytes`);
+		const tx = readfile(`/sys/class/net/${n}/statistics/tx_bytes`);
+
+		if (rx != null && tx != null)
+			d[n] = switch_bytes(n) ?? [ +rx, +tx ];
+	}
+
+	return d;
+}
+
+/* ------------------------------------------------- internet use per device */
+
+let layout = null;      // what the nft table was built for
+let layout_at = 0;
+let totals = {};        // MAC -> [ up, down ]
+let soft = {};          // "dir MAC" -> { packets, bytes } at the last reading
+let hard = null;        // connection -> bytes at the last reading
+let pend = {};          // "dir MAC" -> [ bytes, bytes of connections just appeared ]
+let wire = null;        // internet ports at the last settlement: [ up, down ]
+
+/* 16 bytes for an IPv6 address, 4 for IPv4 */
+function same_net(addr, net) {
+	const a = iptoarr(addr);
+
+	if (!a || length(a) != length(net.a))
+		return false;
+
+	for (let i = 0, left = net.mask; left > 0; i++, left -= 8) {
+		const m = left >= 8 ? 255 : (255 << (8 - left)) & 255;
+
+		if ((a[i] & m) != (net.a[i] & m))
+			return false;
+	}
+
+	return true;
+}
+
+function is_local(addr) {
+	for (let n in layout?.nets ?? [])
+		if (same_net(addr, n))
+			return true;
+
+	return false;
+}
+
+/* the ports devices are attached to, and the local address ranges */
+function read_layout() {
+	const nets = {}, wan = {}, bridges = {}, uplinks = {};
+
+	for (let i in conn.call('network.interface', 'dump')?.interface ?? []) {
+		const out = length(filter(i.route ?? [], (r) => r.mask == 0 && (r.target == '0.0.0.0' || r.target == '::'))) > 0;
+
+		if (out && i.device)
+			wan[i.device] = true;
+
+		/* the port under a VLAN or PPPoE device: it sees the hardware path too */
+		if (out && i.device) {
+			const base = replace(i.device, /^((eth|lan|wan)[0-9]*)[.][0-9]+$/, '$1');
+
+			if (access(`/sys/class/net/${base}/statistics/rx_bytes`))
+				uplinks[base] = true;
+		}
+
+		for (let a in [ ...(i['ipv4-address'] ?? []), ...(i['ipv6-address'] ?? []) ])
+			/* on the internet side only the router's own address is local */
+			nets[`${a.address}/${out ? (index(a.address, ':') < 0 ? 32 : 128) : a.mask}`] = true;
+
+		for (let a in i['ipv6-prefix-assignment'] ?? [])
+			nets[`${a.address}/${a.mask}`] = true;
+	}
+
+	for (let n in [ '127.0.0.0/8', '169.254.0.0/16', '224.0.0.0/3', 'fe80::/10', 'ff00::/8' ])
+		nets[n] = true;
+
+	for (let n in lsdir('/sys/class/net') ?? []) {
+		const m = match(readfile(`/sys/class/net/${n}/brport/bridge/uevent`) ?? '', /INTERFACE=([^\n]+)/);
+
+		if (m)
+			push(bridges[m[1]] ??= [], n);
+	}
+
+	/* a bridge that carries an internet connection has no devices of ours,
+	   unless it is the only one (router used as an access point) */
+	const lan = filter(keys(bridges), (b) => !wan[b]);
+	const ports = [];
+
+	for (let b in length(lan) ? lan : keys(bridges))
+		push(ports, ...bridges[b]);
+
+	const list = sort(keys(nets));
+
+	return {
+		id: join(' ', sort(ports)) + ' | ' + join(' ', list) + ' | ' + join(' ', sort(keys(uplinks))),
+		uplinks: length(lan) ? sort(keys(uplinks)) : [],
+		ports: sort(ports),
+		routed: length(lan) > 0 && length(wan) > 0,
+		nets: map(list, (n) => { const p = split(n, '/'); return { text: n, a: iptoarr(p[0]), mask: +p[1] }; })
+	};
+}
+
+function table_off() {
+	system('nft delete table netdev cortex_rate 2>/dev/null');
+}
+
+/* false when the table could not be loaded */
+function table_on(l) {
+	const v4 = map(filter(l.nets, (n) => length(n.a) == 4), (n) => n.text);
+	const v6 = map(filter(l.nets, (n) => length(n.a) == 16), (n) => n.text);
+	const devs = join(', ', map(l.ports, (p) => `"${p}"`));
+	const p = popen('nft -f - 2>/dev/null', 'w');
+
+	p.write(`table netdev cortex_rate
+delete table netdev cortex_rate
+table netdev cortex_rate {
+	set v4 { type ipv4_addr; flags interval; auto-merge; elements = { ${join(', ', v4)} }; }
+	set v6 { type ipv6_addr; flags interval; auto-merge; elements = { ${join(', ', v6)} }; }
+	set up { type ether_addr; size 1024; flags dynamic,timeout; timeout 1h; counter; }
+	set down { type ether_addr; size 1024; flags dynamic,timeout; timeout 1h; counter; }
+	chain from_devices {
+		type filter hook ingress devices = { ${devs} } priority -300; policy accept;
+		ip daddr @v4 accept
+		ip6 daddr @v6 accept
+		meta protocol { ip, ip6 } update @up { ether saddr }
+	}
+	chain to_devices {
+		type filter hook egress devices = { ${devs} } priority 300; policy accept;
+		ip saddr @v4 accept
+		ip6 saddr @v6 accept
+		meta protocol { ip, ip6 } update @down { ether daddr }
+	}
+}
+`);
+
+	return p.close() == 0;
+}
+
+function add(mac, dir, n) {
+	if (n > 0)
+		(totals[mac] ??= [ 0, 0 ])[dir] += n;
+}
+
+/* The kernel hands several packets over as one: add the headers it merged,
+ * so the figure is what went over the wire. Ingress has no Ethernet header. */
+function on_wire(bytes, packets, ingress) {
+	const frames = max(packets, int((bytes + 1499) / 1500));
+
+	return bytes + (frames - packets) * 66 + (ingress ? packets * 14 : 0);
+}
+
+function count_soft() {
+	let j = null;
+
+	try { j = json(run('nft -j list table netdev cortex_rate 2>/dev/null')); }
+	catch (e) { return false; }
+
+	/* a device that is quiet for an hour leaves the set and starts again at 0 */
+	const seen = {};
+
+	for (let o in j?.nftables ?? []) {
+		const dir = o.set?.name == 'up' ? 0 : o.set?.name == 'down' ? 1 : null;
+
+		if (dir == null)
+			continue;
+
+		for (let e in o.set.elem ?? []) {
+			if (!e.elem?.counter)
+				continue;
+
+			const mac = uc(e.elem.val), key = `${dir} ${mac}`;
+			const n = e.elem.counter;
+			let last = soft[key];
+
+			if (!last || n.bytes < last.bytes || n.packets < last.packets)
+				last = { bytes: 0, packets: 0 };
+
+			/* on the increase only: over the whole count it could go down */
+			add(mac, dir, on_wire(n.bytes - last.bytes, n.packets - last.packets, dir == 0));
+			seen[key] = n;
+		}
+	}
+
+	soft = seen;
+
+	return true;
+}
+
+function count_hard() {
+	const seen = {}, by_ip = {}, is_client = {};
+
+	for (let n in rtnl.request(rtnl.const.RTM_GETNEIGH, rtnl.const.NLM_F_DUMP, {}) ?? [])
+		/* on the LAN bridge, or on a VLAN of it (br-lan.N) */
+		if (n.lladdr && n.dst && access(`/sys/class/net/${replace(n.dev, /\.[0-9]+$/, '')}/bridge`)) {
+			by_ip[join('.', iptoarr(n.dst) ?? [])] = uc(n.lladdr);
+			is_client[uc(n.lladdr)] = true;
+		}
+
+	for (let i = 0; i < length(PPE); i++) {
+		for (let l in split(readfile(PPE[i]) ?? '', '\n')) {
+			const m = match(l, /^([0-9a-f]+) BND (IPv[46]) ([35])T orig=([^ ]+)->([^ ]+) .*eth=[^ ]+->([^ ]+) .*bytes=([0-9]+)/);
+
+			if (!m)
+				continue;
+
+			const ip = (s) => m[3] == '5' ? replace(s, /:[0-9]+$/, '') : s;
+			const src = ip(m[4]), dst = ip(m[5]), to = uc(m[6]), bytes = +m[7];
+			const key = `${i} ${m[1]} ${m[4]} ${m[5]}`, last = hard?.[key];
+
+			seen[key] = bytes;
+
+			/* what was there before we started is only the baseline */
+			if (!hard)
+				continue;
+
+			const known = last != null && bytes >= last;
+			const n = known ? bytes - last : bytes;
+			const note = (mac, dir) => {
+				const p = (pend[`${dir} ${mac}`] ??= [ 0, 0 ]);
+
+				p[0] += n;
+				if (!known)
+					p[1] += n;
+			};
+
+			if (is_client[to]) {
+				if (!is_local(src))
+					note(to, 1);
+			}
+			else if (!is_local(dst)) {
+				const mac = by_ip[join('.', iptoarr(src) ?? [])];
+
+				if (mac)
+					note(mac, 0);
+			}
+		}
+	}
+
+	hard = seen;
+}
+
+/* [ up, down ] of all internet ports, null when there is none */
+function read_wire() {
+	const w = [ 0, 0 ];
+
+	for (let n in layout.uplinks) {
+		const b = switch_bytes(n) ?? [
+			+readfile(`/sys/class/net/${n}/statistics/rx_bytes`), +readfile(`/sys/class/net/${n}/statistics/tx_bytes`) ];
+
+		w[0] += b[1];
+		w[1] += b[0];
+	}
+
+	return length(layout.uplinks) ? w : null;
+}
+
+/* Hand the hardware bytes of the last second to the devices, at most what the
+ * internet ports carried beyond the processor path. What is too much comes
+ * from the connections that just appeared. */
+function settle(before) {
+	const now = read_wire();
+
+	for (let dir = 0; dir < 2; dir++) {
+		let soft_n = 0, sure = 0, fresh = 0;
+
+		for (let mac, t in totals)
+			soft_n += t[dir] - (before[mac]?.[dir] ?? 0);
+
+		for (let k, p in pend)
+			if (+substr(k, 0, 1) == dir) {
+				sure += p[0] - p[1];
+				fresh += p[1];
+			}
+
+		/* 2 % and 20 kB: the counters are not read at the same instant */
+		const room = (now && wire) ? max(0, (now[dir] - wire[dir]) * 1.02 + 20000 - soft_n) : sure + fresh;
+		const a = sure > room ? room / sure : 1;
+		const b = fresh > room - sure * a ? max(0, room - sure * a) / fresh : 1;
+
+		for (let k, p in pend)
+			if (+substr(k, 0, 1) == dir)
+				add(substr(k, 2), dir, int((p[0] - p[1]) * a + p[1] * b));
+	}
+
+	wire = now;
+	pend = {};
+}
+
+let month = null;       // totals start again with the month, like nlbwmon's
+
+function save_usage() {
+	const now = localtime(), m = `${now.year}-${now.mon}`;
+
+	if (month && month != m)
+		totals = {};
+	month = m;
+
+	if (length(totals) > MAX_MACS) {
+		const sum = (mac) => totals[mac][0] + totals[mac][1];
+
+		for (let mac in slice(sort(keys(totals), (a, b) => sum(a) - sum(b)), 0, -MAX_MACS / 2))
+			delete totals[mac];
+	}
+
+	if (layout && writefile(USAGE + '.new', sprintf('%J', { month, clients: totals })) != null)
+		rename(USAGE + '.new', USAGE);
+}
+
+function load_usage() {
+	try {
+		const u = json(readfile(USAGE));
+
+		month = u.month;
+		totals = u.clients;
+	}
+	catch (e) {}
+}
+
+/* { MAC: [ up, down ] }, or null when the counters are not available */
+function clients(now) {
+	if (!layout || now - layout_at >= LAYOUT_MS) {
+		const l = read_layout();
+
+		layout_at = now;
+
+		if (l.id != layout?.id) {
+			if (layout)
+				count_soft();
+
+			soft = {};
+			wire = null;
+			layout = length(l.ports) && table_on(l) ? l : null;
+		}
+	}
+
+	if (!layout)
+		return null;
+
+	const before = {};
+
+	for (let mac, t in totals)
+		before[mac] = [ ...t ];
+
+	if (!count_soft()) {
+		/* somebody removed the table: build it again next time */
+		layout = null;
+		soft = {};
+		return null;
+	}
+
+	count_hard();
+	settle(before);
+
+	return totals;
+}
+
+/* ---------------------------------------------------------- history graphs */
+
+/* "<netdev> <rx> <tx>" per line: the switch ports, and as br-lan what all
+ * devices together sent to and got from the internet */
+function history() {
+	let out = '', rx = 0, tx = 0;
+
+	for (let n in lsdir('/sys/class/net') ?? []) {
+		const b = switch_bytes(n);
+
+		if (b)
+			out += `${n} ${b[0]} ${b[1]}\n`;
+	}
+
+	if (layout || length(totals)) {
+		for (let mac, t in totals) {
+			tx += t[0];
+			rx += t[1];
+		}
+
+		/* an access point routes nothing: there the bridge's own counter is right */
+		if (!read_layout().routed) {
+			tx = +readfile('/sys/class/net/br-lan/statistics/rx_bytes');
+			rx = +readfile('/sys/class/net/br-lan/statistics/tx_bytes');
+		}
+
+		out += `br-lan ${tx} ${rx}\n`;
+	}
+
+	if (writefile(COUNTERS + '.new', out) != null)
+		rename(COUNTERS + '.new', COUNTERS);
+}
+
+/* -------------------------------------------------------------------- feed */
+
+uloop.init();
+
+let obj, timer = null, next = 0, client_at = 0, usage_at = 0;
+
+function sample() {
+	const d = devices();
+
+	return { t: now_ms(), period: PERIOD, d };
+}
+
+function tick() {
+	const watched = obj.subscribed(), now = now_ms();
+	const period = watched ? PERIOD : IDLE_PERIOD;
+	let c = null;
+
+	if (now - client_at >= (watched ? CLIENT_MS : IDLE_CLIENT_MS) - 50) {
+		c = clients(now);
+		client_at = now;
+
+		if (now - usage_at >= USAGE_MS - 50) {
+			save_usage();
+			usage_at = now;
+		}
+	}
+	else if (layout)
+		count_hard();
+
+	if (watched) {
+		const msg = sample();
+
+		if (c) {
+			msg.c = c;
+			msg.ct = now;
+		}
+		obj.notify('rates', msg);
+	}
+
+	/* keep the period steady: aim at the next multiple, never closer than 50 ms */
+	next += period;
+	const n = now_ms();
+
+	if (next < n + 50)
+		next = n + period;
+
+	timer.set(next - n);
+}
+
+obj = conn.publish('cortex.live', {
+	sample: {
+		/* the web server adds the session; undeclared arguments are refused */
+		args: { ubus_rpc_session: '' },
+		call: function(req) {
+			return sample();
+		}
+	}
+}, function() {
+	/* somebody opened a page: do not wait out the slow period */
+	if (timer && obj.subscribed()) {
+		next = now_ms();
+		timer.set(1);
+	}
+});
+
+if (!obj)
+	die(`cortex-live: publish failed: ${ubus.error()}`);
+
+table_off();
+load_usage();
+next = now_ms();
+timer = uloop.timer(0, tick);
+history();
+uloop.interval(HISTORY_MS, history);
+uloop.run();
+table_off();

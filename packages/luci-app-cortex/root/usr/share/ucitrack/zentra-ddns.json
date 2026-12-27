@@ -1,0 +1,4 @@
+{
+	"config": "ddns",
+	"exec": "ucode /usr/libexec/zentra-ddns"
+}

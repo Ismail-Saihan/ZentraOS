@@ -1,0 +1,149 @@
+#!/usr/bin/ucode -S
+// Front lights of the router: power, LAN, WiFi, WAN green and red. A light
+// is steady: on = link up. Nothing here reads traffic. The process sleeps
+// until the kernel reports a link change, once a minute for the schedule,
+// and for the Internet check. Started by /etc/init.d/cortex-led, restarted
+// when its settings change; HUP (the Mesh button) makes it look again.
+// The rules are in zentra.lights.
+'use strict';
+
+import * as fs from 'fs';
+import * as uloop from 'uloop';
+import * as rtnl from 'rtnl';
+import { cursor } from 'uci';
+import { CHECK_OK, CHECK_FAILED, DOWN_AFTER, minutes, is_night, is_lit, state } from 'zentra.lights';
+
+const LEDS = '/sys/class/leds';
+const NET = '/sys/class/net';
+const STATE = '/tmp/cortex-led.state';
+const BUTTON = '/tmp/cortex-led.override';
+const SYNCED = '/tmp/cortex-led.synced';
+
+const uci = cursor();
+const conf = uci.get_all('cortex-led', 'main') ?? {};
+const on = (v) => (v ?? '1') != '0';
+const targets = split(trim(conf.targets ?? '1.1.1.1 8.8.8.8'), /[ \t]+/);
+
+let wan_dev = 'eth1';
+let wan_up = false, lit = true, fails = 0, checking = false;
+let check_timer, soon;
+
+function set_led(name, want) {
+	const dir = `${LEDS}/${name}`;
+	const trigger = fs.readfile(`${dir}/trigger`);
+
+	if (trigger == null)
+		return;
+
+	if (index(trigger, '[none]') < 0)
+		fs.writefile(`${dir}/trigger`, 'none');
+
+	if ((+fs.readfile(`${dir}/brightness`) > 0) != want)
+		fs.writefile(`${dir}/brightness`, want ? '1' : '0');
+}
+
+/* carrier of a device that is down cannot be read: no link */
+const has_link = (dev) => trim(fs.readfile(`${NET}/${dev}/carrier`) ?? '') == '1';
+const any_link = (re) => length(filter(fs.lsdir(NET) ?? [], (d) => match(d, re) && has_link(d))) > 0;
+
+function button() {
+	const m = match(fs.readfile(BUTTON) ?? '', /^([01]) ([01])/);
+
+	return m ? { lit: m[1] == '1', night: m[2] == '1' } : null;
+}
+
+let check;
+
+function schedule_check(ms) {
+	check_timer?.cancel();
+	check_timer = uloop.timer(ms, check);
+}
+
+/* date, not localtime(): a running process would miss a new time zone */
+function now() {
+	const p = fs.popen('date +%H:%M', 'r');
+	const t = minutes(trim(p?.read('all') ?? ''));
+
+	p?.close();
+
+	return t;
+}
+
+function apply() {
+	/* the schedule waits for the right time of day */
+	const night = conf.night == '1' && fs.access(SYNCED) == true && is_night(conf.off_at, conf.on_at, now());
+	const pressed = button();
+	const was_up = wan_up, was_lit = lit;
+
+	if (pressed && pressed.night != night)
+		fs.unlink(BUTTON);
+
+	lit = is_lit(on(conf.on), night, pressed);
+	wan_up = has_link(wan_dev);
+
+	if (!wan_up)
+		fails = 0;
+
+	fs.writefile(STATE, `${lit ? 1 : 0} ${night ? 1 : 0}\n`);
+
+	for (let name, want in state({ lit, lan: any_link(/^lan[0-9]+$/), wlan: any_link(/^phy[0-9]+-ap[0-9]+$/), wan: wan_up, down: fails >= DOWN_AFTER }))
+		set_led(name, want);
+
+	if (lit && wan_up && (!was_up || !was_lit) && on(conf.internet))
+		schedule_check(3000);
+}
+
+/* ask the targets one after the other, until one answers */
+function ping(i) {
+	if (i >= length(targets)) {
+		checking = false;
+		fails++;
+		apply();
+		schedule_check(CHECK_FAILED * 1000);
+		return;
+	}
+
+	uloop.process('/bin/ping', [ '-q', '-c', '1', '-W', '2', targets[i] ], {}, (code) => {
+		if (code != 0)
+			return ping(i + 1);
+
+		const was = fails;
+
+		checking = false;
+		fails = 0;
+		if (was)
+			apply();
+		schedule_check(CHECK_OK * 1000);
+	});
+}
+
+check = function() {
+	if (checking || !lit || !wan_up || !on(conf.internet))
+		return;
+
+	checking = true;
+	ping(0);
+};
+
+function read_wan() {
+	uci.unload('network');
+	wan_dev = uci.get('network', 'wan', 'device') ?? 'eth1';
+}
+
+uloop.init();
+read_wan();
+
+/* a cable or radio change comes as a few messages at once */
+const links = rtnl.listener(() => {
+	soon ??= uloop.timer(200, () => { soon = null; apply(); });
+}, [ rtnl.const.RTM_NEWLINK, rtnl.const.RTM_DELLINK ], [ rtnl.const.RTNLGRP_LINK ]);
+
+if (!links)
+	warn('cortex-led: no link events, looking every 10 seconds\n');
+
+uloop.signal('HUP', apply);
+uloop.signal('TERM', () => uloop.end());
+uloop.interval(links ? 60000 : 10000, () => { read_wan(); apply(); });
+
+apply();
+uloop.run();

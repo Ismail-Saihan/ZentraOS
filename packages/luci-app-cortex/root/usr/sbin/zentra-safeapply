@@ -1,0 +1,92 @@
+#!/usr/bin/ucode
+// The router's side of safe apply (cortex.safeapply), started by
+// /etc/init.d/zentra-safeapply:
+//   boot   put back settings that were applied but never confirmed before the power went
+//   watch  wait for the confirmation of the change that was just applied and put the old
+//          settings back at the deadline. When the LAN's own address moves, its ports and
+//          WiFi devices are dropped for a moment, so that they ask for a new address
+'use strict';
+
+import { access, basename, lsdir, readlink, mkdir } from 'fs';
+import { connect } from 'ubus';
+import { create, router_env } from 'cortex.safeapply';
+import { valid_netdev } from 'cortex.netdev';
+
+const ubus = ARGV[0] == 'watch' ? connect() : null;
+
+/* seconds for the DHCP server to be back with the new range */
+const RENEW_AFTER = 7;
+
+function log(msg) { system([ '/usr/bin/logger', '-t', 'safe-apply', msg ]); }
+
+/* make the devices on bridge dev (or a VLAN of it, br-lan.N) renew their address: a short link loss on its ports, a reconnect on WiFi */
+function renew(dev) {
+	if (!valid_netdev(dev))
+		return;
+
+	for (let p in (lsdir(`/sys/class/net/${replace(dev, /\.[0-9]+$/, '')}/brif`) ?? [])) {
+		if (access(`/sys/class/net/${p}/phy80211`)) {
+			const c = ubus?.call(`hostapd.${p}`, 'get_clients');
+
+			for (let mac in keys(c?.clients ?? {}))
+				ubus.call(`hostapd.${p}`, 'del_client', { addr: mac, reason: 5, deauth: true, ban_time: 0 });
+		}
+		else if (access('/usr/sbin/ethtool', 'x'))
+			system([ '/usr/sbin/ethtool', '-r', p ]);
+	}
+}
+
+mkdir('/etc/zentra', 0700);
+
+const sa = create(router_env(ubus));
+
+if (ARGV[0] == 'boot') {
+	const r = sa.boot();
+
+	if (r)
+		log(`power was lost before a change was confirmed: ${length(r.changed) ? 'put back ' + join(', ', r.changed) : 'nothing had changed'}`);
+	exit(r?.failed ? 1 : 0);
+}
+
+if (ARGV[0] != 'watch') {
+	warn('Usage: zentra-safeapply boot|watch\n');
+	exit(2);
+}
+
+let moved = null, renew_at = null;
+
+while (true) {
+	try {
+		const now = clock(true)[0];
+		const p = sa.pending();
+
+		/* what is connected by now has not been let in by the new settings */
+		if (p)
+			sa.mark();
+		if (p && !moved && p.state.moved) {
+			moved = p.state.moved;
+			renew_at = p.state.start + RENEW_AFTER;
+		}
+		if (renew_at && now >= renew_at) {
+			renew_at = null;
+			renew(moved.device);
+		}
+		if (!p && !renew_at) {
+			/* gone: confirmed, undone or put back just now by pending() */
+			const n = sa.expire() ?? sa.notice();
+
+			if (n) {
+				log('a change was not confirmed in time: the settings from before are back');
+				if (moved) {
+					sleep(RENEW_AFTER * 1000);
+					renew(moved.device);
+				}
+			}
+			break;
+		}
+	}
+	catch (e) {
+		log(`${e.message ?? e}`);
+	}
+	sleep(1000);
+}

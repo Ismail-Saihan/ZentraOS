@@ -1,0 +1,26 @@
+/*! Cortex sign-in page. Apache-2.0. */
+body.cx-blank{background:#eef0f3;color:#212327;color-scheme:light}
+[data-darkmode="true"] body.cx-blank{background:#0f1012;color:#dee0e3;color-scheme:dark}
+.u-login{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;min-height:100dvh;padding:24px;background:radial-gradient(1200px 600px at 50% -10%,rgba(0,111,255,.10),transparent 70%),linear-gradient(180deg,#f7f8fa,#e9ecf0)}
+[data-darkmode="true"] .u-login{background:radial-gradient(1200px 600px at 50% -10%,rgba(0,111,255,.16),transparent 70%),linear-gradient(180deg,#141519,#0d0e10)}
+.u-login.auto{visibility:hidden}
+.u-login-card{display:flex;flex-direction:column;width:100%;max-width:400px;padding:40px 32px 32px;border:1px solid #e4e6e9;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px -12px rgba(16,24,40,.14)}
+[data-darkmode="true"] .u-login-card{border-color:#2b2e33;background:#1a1b1e;box-shadow:0 16px 40px -12px rgba(0,0,0,.6)}
+.u-login-card .u-login-logo{display:block;align-self:center;width:auto;height:20px;max-width:180px;object-fit:contain}
+.u-login-card .u-login-mark{display:block;align-self:center;width:32px;height:32px;border-radius:8px}
+.u-login-card h1.u-login-name{margin:28px 0 4px;color:inherit;font-size:18px;line-height:26px;font-weight:600;text-align:center;overflow-wrap:anywhere}
+.u-login-sub{margin:0 0 28px;color:#808893;font-size:13px;line-height:20px;text-align:center}
+.u-login-form{display:flex;flex-direction:column;gap:16px;width:100%}
+.u-login-form .u-field{display:flex;flex-direction:column;gap:4px;color:#6b737e;font-size:12px;line-height:16px}
+[data-darkmode="true"] .u-login-form .u-field{color:#969ba3}
+body.cx-blank .u-login-form .u-field input{width:100%;height:36px;padding:0 10px;border:1px solid transparent;border-radius:4px;background:#f1f2f4;box-shadow:none;outline:none;color:#212327;font-size:13px;line-height:34px;transition:border-color .15s,background .15s,box-shadow .15s}
+body.cx-blank .u-login-form .u-field input:hover{background:#eaecef}
+body.cx-blank .u-login-form .u-field input:focus{border-color:#006fff;background:#fff;box-shadow:0 0 0 3px rgba(0,111,255,.14)}
+[data-darkmode="true"] body.cx-blank .u-login-form .u-field input{background:#26282c;color:#f9fafa}
+[data-darkmode="true"] body.cx-blank .u-login-form .u-field input:focus{border-color:#5c9bff;background:#1a1b1e}
+body.cx-blank .u-login-form .u-login-btn{width:100%;height:36px;margin-top:8px;padding:0 16px;border:0;border-radius:4px;background:#006fff;color:#fff;font-size:13px;font-weight:600;letter-spacing:0;text-transform:none}
+body.cx-blank .u-login-form .u-login-btn:hover{background:#0060de}
+.u-login .alert-message{margin:0;font-size:13px}
+.u-login-foot{position:absolute;bottom:16px;left:0;right:0;margin:0;color:#808893;font-size:12px;text-align:center}
+@media (max-width:768px){.u-login{padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}body.cx-blank .u-login-form .u-field input{height:44px;font-size:16px;line-height:22px}body.cx-blank .u-login-form .u-login-btn{height:44px;font-size:15px}.u-login-foot{position:static;margin-top:16px}}
+@media (max-width:480px){.u-login-card{padding:32px 20px 24px}}

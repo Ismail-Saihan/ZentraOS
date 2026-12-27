@@ -1,0 +1,116 @@
+# ZentraOS 2.3.1 package list for the Imou HX21 (read by make-image.sh).
+# One name per line; "#" starts a comment; "-name" leaves out something the
+# image builder would add by itself. Only what is asked for is listed: what a
+# package needs comes along by itself.
+
+# --- system (image builder defaults, named so that none gets lost) ---
+base-files
+busybox
+ca-bundle
+dropbear
+fstools
+logd
+mtd
+netifd
+openwrt-keyring          # apk checks package signatures with it
+apk-mbedtls              # the apk command stays
+procd-ujail
+procd-seccomp
+uci
+uclient-fetch
+urandom-seed
+urngd
+
+# --- start-up and firmware upgrade on this board (never drop) ---
+fitblk
+fit-check-sign
+fwtool
+ubi-utils
+uboot-envtools
+usign
+kmod-gpio-button-hotplug # reset and mesh buttons
+kmod-leds-gpio
+
+# --- WiFi, with the offload firmware (never drop) ---
+kmod-mt7915e
+kmod-mt7981-firmware
+mt7981-wo-firmware
+wpad-basic-mbedtls
+
+# --- routing, firewall, addresses, connection types ---
+firewall4
+nftables-json
+kmod-nft-offload
+kmod-nft-bridge          # bridge filters of the content filter and blocking
+dnsmasq
+odhcp6c
+odhcpd-ipv6only
+ppp
+ppp-mod-pppoe
+openvpn-mbedtls          # Settings > VPN; brings the kernel module that carries the data
+wireguard-tools
+kmod-wireguard
+ethtool                  # port speed and state
+resolveip                # WireGuard looks up its server's name with it
+ip-tiny                  # several Internet connections, route tables
+
+# --- web server and the calls the pages use ---
+uhttpd
+uhttpd-mod-ubus
+uhttpd-mod-ucode
+libustream-mbedtls       # https
+px5g-mbedtls             # makes the certificate
+cgi-io                   # file upload and download
+rpcd
+rpcd-mod-file
+rpcd-mod-iwinfo
+rpcd-mod-luci
+rpcd-mod-rpcsys          # firmware check and password calls
+rpcd-mod-ucode
+luci-base                # the page library
+luci-lib-uqr             # QR codes
+luci-proto-wireguard     # WireGuard keys and state
+ucode-mod-digest
+ucode-mod-log
+ucode-mod-nl80211
+ucode-mod-rtnl
+ucode-mod-socket
+ucode-mod-uloop
+
+# --- ZentraOS ---
+luci-theme-cortex
+luci-app-cortex
+cortex-common
+cortex-chanai
+cortex-clientid
+cortex-latency
+cortex-multiwan
+cortex-speedtest
+kmod-cortex-speedtest
+zentra-cert              # certificates of the OpenVPN server and its people
+
+# --- services behind the pages ---
+adblock-fast             # content filter
+banip                    # threat blocking; needs gawk, and that readline
+https-dns-proxy          # encrypted DNS
+nlbwmon                  # traffic totals
+curl
+collectd                 # chart history, /etc/cortex/collectd.conf
+collectd-mod-exec
+collectd-mod-interface
+collectd-mod-rrdtool
+rrdtool1                 # the pages read the history with it
+
+# >>> packages other areas ask for go here, one per line with the page
+# >>> that needs them (Dynamic DNS, UPnP, ...)
+miniupnpd-nftables       # Internet > UPnP
+ddns-scripts             # Internet > Dynamic DNS
+ddns-scripts-services    # its provider list
+ddns-scripts-cloudflare
+ddns-scripts-noip
+# <<< end of that place
+
+# --- left out although the image builder would add it ---
+# The crypto engine's driver: WiFi encrypts in its own hardware and WireGuard
+# and TLS do not use it. 0.2 MB with the modules only it needs.
+-kmod-crypto-hw-safexcel

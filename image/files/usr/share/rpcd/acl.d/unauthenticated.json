@@ -1,0 +1,10 @@
+{
+	"unauthenticated": {
+		"description": "Without a sign-in: only session.access (what may I do?), which the sign-in page asks; refused, it reports an expired session. Not session.login: it let anyone on the network try passwords through /ubus, fast and unlogged. The sign-in page logs in on the router itself",
+		"read": {
+			"ubus": {
+				"session": [ "access" ]
+			}
+		}
+	}
+}

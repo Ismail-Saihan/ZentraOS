@@ -1,0 +1,26 @@
+{#
+ Copyright 2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+ Changed for ZentraOS: plain words, the technical text folded away.
+-#}
+
+<!--]]>--><!--'>--><!--">-->
+<style>
+	.error500 { box-sizing: border-box; position: fixed; z-index: 999999; inset: 0; overflow: auto; padding: 48px 24px; background: Canvas; color: CanvasText; color-scheme: light dark; font: 14px/1.5 sans-serif; }
+	.error500 > div { max-width: 640px; margin: 0 auto; }
+	.error500 h1 { margin: 0 0 8px; font-size: 20px; }
+	.error500 pre { overflow: auto; white-space: pre-wrap; font-size: 12px; }
+</style>
+
+<div class="error500"><div>
+	<h1>{{ _('This page could not be shown') }}</h1>
+	<p>{{ _('The router had a problem with it. Load the page again; if that does not help, restart the router.') }}</p>
+	<details>
+		<summary>{{ _('Technical details') }}</summary>
+		<pre>{{ title }}
+{{ message }}{% if (exception): %}
+
+{{ entityencode(exception.message ?? '') }}
+{{ entityencode(exception.stacktrace?.[0]?.context ?? '') }}{% endif %}</pre>
+	</details>
+</div></div>

@@ -1,0 +1,318 @@
+{
+	"admin/dashboard": {
+		"title": "Dashboard",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "cortex/dashboard"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/topology": {
+		"title": "Topology",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "cortex/topology"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/devices": {
+		"title": "Devices",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "cortex/devices"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/clients": {
+		"title": "Client Devices",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "cortex/clients"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/ports": {
+		"title": "Ports",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "cortex/ports"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/insights": {
+		"title": "Insights",
+		"order": 6,
+		"action": {
+			"type": "view",
+			"path": "cortex/insights"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			],
+			"fs": {
+				"/usr/sbin/nlbw": "executable"
+			}
+		}
+	},
+	"admin/status/logs": {
+		"action": {
+			"type": "alias",
+			"path": "admin/logs"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/status/logs/events": {
+		"action": {
+			"type": "alias",
+			"path": "admin/logs"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/status/logs/syslog": {
+		"action": {
+			"type": "alias",
+			"path": "admin/logs"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/status/logs/dmesg": {
+		"action": {
+			"type": "alias",
+			"path": "admin/logs"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings": {
+		"title": "Settings",
+		"order": 7,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/overview": {
+		"title": "Overview",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/overview"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/wifi": {
+		"title": "WiFi",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/wifi"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/wifi/chanai": {
+		"action": {
+			"type": "view",
+			"path": "cortex/set/chanai"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex",
+				"cortex-chanai"
+			],
+			"fs": {
+				"/usr/sbin/cortex-chanai": "executable"
+			}
+		}
+	},
+	"admin/settings/network": {
+		"title": "Networks",
+		"order": 3,
+		"action": {
+			"type": "alias",
+			"path": "admin/settings/networks"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/networks": {
+		"title": "Networks",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/networks"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/internet": {
+		"title": "Internet",
+		"order": 4,
+		"action": {
+			"type": "alias",
+			"path": "admin/settings/internet/connections"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/internet/connections": {
+		"title": "Connections",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/internet"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/vpn": {
+		"title": "VPN",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/vpn"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex-vpn",
+				"zentra-vpn"
+			]
+		}
+	},
+	"admin/settings/security": {
+		"action": {
+			"type": "alias",
+			"path": "admin/settings/policy/table"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/policy": {
+		"title": "Policy Engine",
+		"order": 7,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/policy/policies": {
+		"action": {
+			"type": "alias",
+			"path": "admin/settings/policy/zones"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/management": {
+		"title": "General",
+		"order": 8,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/management"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/settings/system": {
+		"title": "System",
+		"order": 8,
+		"action": {
+			"type": "alias",
+			"path": "admin/settings/management"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex"
+			]
+		}
+	},
+	"admin/setup": {
+		"action": {
+			"type": "view",
+			"path": "cortex/setup"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-cortex",
+				"luci-app-cortex-setup"
+			]
+		}
+	}
+}

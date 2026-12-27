@@ -1,0 +1,37 @@
+#!/bin/sh
+# Traffic totals of the counter (nlbwmon) for Insights and the dashboard, as
+# JSON; cortex/nlbw.js runs it.
+#   zentra-traffic periods                                  the kept accounting periods
+#   zentra-traffic download [-t YYYY-MM-DD] [-g KEYS] [-o KEYS]   one period (default: this one)
+NLBW=${ZENTRA_NLBW:-/usr/sbin/nlbw}
+
+die() { echo "$1" >&2; exit 1; }
+date_ok() { case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) return 0 ;; esac; return 1; }
+
+case "$1" in
+periods)
+	res=
+	for d in $("$NLBW" -c list); do
+		date_ok "$d" && res="${res:+$res, }\"$d\""
+	done
+	printf '{ "periods": [ %s ] }' "$res"
+	;;
+download)
+	shift
+	period= group= order=
+	while [ $# -gt 0 ]; do
+		[ $# -ge 2 ] || die "Value missing after $1"
+		case "$1" in
+		-t) date_ok "$2" || die "Invalid period"; period=$2 ;;
+		-g|-o)
+			case "$2" in ''|*[!a-z0-9_,-]*) die "Invalid column list" ;; esac
+			[ "$1" = -g ] && group=$2 || order=$2 ;;
+		*) die "Unknown option $1" ;;
+		esac
+		shift 2
+	done
+	exec "$NLBW" -c json ${period:+-t "$period"} ${group:+-g "$group"} ${order:+-o "$order"}
+	;;
+*)
+	die "Usage: $0 {periods|download}" ;;
+esac

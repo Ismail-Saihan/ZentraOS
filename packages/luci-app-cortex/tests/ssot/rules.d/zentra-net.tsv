@@ -1,0 +1,2 @@
+# net: safe apply and the network pages
+'(rxpause|txpause|autoneg)'	a port's speed and flow control options: cortex/vlanui.js link(), saveLink()	cortex/vlanui.js	-	set.put('network', sid, 'autoneg', '1');

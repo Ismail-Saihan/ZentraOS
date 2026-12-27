@@ -1,0 +1,13 @@
+#!/bin/sh
+# uci(1) for the test of zentra-migrate: lines "config.section[.option]=value"
+# in $FAKE_UCI, writes noted in $FAKE_UCI.log
+[ "$1" = -q ] && shift
+f=$FAKE_UCI
+case "$1" in
+get) v=$(sed -n "s|^$2=||p" "$f"); [ -n "$v" ] && echo "$v" ;;
+show) grep -E "^$2[.=]" "$f" ;;
+set) k=${2%%=*}; grep -v "^$k=" "$f" > "$f.n"; echo "$2" >> "$f.n"; mv "$f.n" "$f"; echo "set $2" >> "$f.log" ;;
+delete) grep -v "^$2=" "$f" > "$f.n"; mv "$f.n" "$f"; echo "delete $2" >> "$f.log" ;;
+add_list) k=${2%%=*}; o=$(sed -n "s|^$k=||p" "$f"); grep -v "^$k=" "$f" > "$f.n"; echo "$k=${o:+$o }${2#*=}" >> "$f.n"; mv "$f.n" "$f"; echo "add_list $2" >> "$f.log" ;;
+commit) echo "commit $2" >> "$f.log" ;;
+esac

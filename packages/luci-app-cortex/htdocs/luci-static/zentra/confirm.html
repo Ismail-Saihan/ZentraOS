@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- Safe apply (cortex/apply.js) opens this page at the router's new address. Being
+     able to load it is the proof: it hands back the one-time token of the change. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Router address</title>
+<link rel="stylesheet" href="/luci-static/cortex/cascade.css">
+<link rel="stylesheet" href="/luci-static/cortex/login.css">
+<script>if (matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.setAttribute('data-darkmode', 'true');</script>
+</head>
+<body class="cx-blank">
+<main class="u-login">
+<section class="u-login-card">
+	<svg class="u-login-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="/luci-static/cortex/logo.svg#mark"/></svg>
+	<h1 class="u-login-name" id="title">Checking the new settings</h1>
+	<p class="u-login-sub" id="text" role="status">This takes a few seconds.</p>
+	<div class="u-login-form"><a class="btn cbi-button-positive important u-login-btn" id="go" href="/" hidden>Sign In</a></div>
+</section>
+</main>
+<script src="confirm.js"></script>
+</body>
+</html>

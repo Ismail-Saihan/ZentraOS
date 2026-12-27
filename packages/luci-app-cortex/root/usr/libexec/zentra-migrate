@@ -1,0 +1,77 @@
+#!/bin/sh
+# Brings the base system's settings and those of ZentraOS 1.0 (kept over an upgrade, or restored from a
+# backup) to 2.0. Runs at every start, because a restored backup is only read
+# at the next one, and writes nothing when there is nothing to do.
+R=${ZENTRA_ROOT:-}
+
+# chart history: 1.0's statistics app generated the configuration of collectd
+if [ -f "$R/etc/config/collectd" ] &&
+   [ "$(uci -q get collectd.globals.alt_config_file)" != /etc/cortex/collectd.conf ]; then
+	uci -q get collectd.globals >/dev/null || uci set collectd.globals=globals
+	uci set collectd.globals.alt_config_file=/etc/cortex/collectd.conf
+	uci commit collectd
+fi
+[ -L "$R/etc/collectd.conf" ] && rm -f "$R/etc/collectd.conf"
+
+# the look: the stock theme is no longer there
+if [ -f "$R/etc/config/luci" ]; then
+	case "$(uci -q get luci.main.mediaurlbase)" in
+	/luci-static/cortex|/luci-static/cortex-dark|/luci-static/cortex-light) ;;
+	*)
+		uci set luci.main.mediaurlbase=/luci-static/cortex
+		uci commit luci ;;
+	esac
+	stock=$(uci -q show luci.themes | sed -n 's/^luci\.themes\.\(Bootstrap[A-Za-z]*\)=.*/\1/p')
+	for t in $stock; do uci -q delete "luci.themes.$t"; done
+	[ -z "$stock" ] || uci commit luci
+fi
+
+# the name in the certificate of the web interface; one that exists stays
+if [ "$(uci -q get uhttpd.defaults.commonname)" = OpenWrt ]; then
+	uci set uhttpd.defaults.commonname=ZentraOS
+	[ -n "$(uci -q get uhttpd.defaults.organization)" ] || uci set uhttpd.defaults.organization=ZentraOS
+	uci commit uhttpd
+fi
+
+# time servers: the public pool instead of the base system's, if unchanged
+p=openwrt.pool.ntp.org
+if [ "$(uci -q get system.ntp.server)" = "0.$p 1.$p 2.$p 3.$p" ]; then
+	uci delete system.ntp.server
+	for n in 0 1 2 3; do uci add_list "system.ntp.server=$n.pool.ntp.org"; done
+	uci commit system
+fi
+
+# block lists only from the server they claim to be from. Once, so that a later
+# choice for a list server without a proper certificate stays.
+if [ -f "$R/etc/config/adblock-fast" ] && [ "$(uci -q get cortex.harden.list_tls)" != 1 ]; then
+	if [ "$(uci -q get adblock-fast.config.download_allow_insecure)" != 0 ]; then
+		uci set adblock-fast.config.download_allow_insecure=0
+		uci commit adblock-fast
+	fi
+	[ -f "$R/etc/config/cortex" ] || touch "$R/etc/config/cortex"
+	uci set cortex.harden=harden
+	uci set cortex.harden.list_tls=1
+	uci commit cortex
+fi
+
+# a second login, left behind by the content filter's own web app of 1.0
+if uci -q get rpcd.adblock_fast_api >/dev/null && [ ! -f "$R/usr/share/rpcd/acl.d/adblock-fast-api.json" ]; then
+	uci delete rpcd.adblock_fast_api
+	uci commit rpcd
+fi
+
+# settings of what 2.0 no longer has
+for c in attendedsysupgrade luci_statistics cortex-amneziawg cortex-nas cortex-report cortex-tailscale cortex-update; do
+	[ -f "$R/etc/config/$c" ] && rm -f "$R/etc/config/$c"
+done
+cron=$R/etc/crontabs/root
+if grep -qE 'cortex-(update|report|tailscale|nas)|owut' "$cron" 2>/dev/null; then
+	sed -i -E '/cortex-(update|report|tailscale|nas)|owut/d' "$cron"
+fi
+
+# WiFi keys and other secrets are only for root; saving keeps a file's rights.
+# Last, because files are made above. Files that are right are not touched
+# (each touch writes to the flash).
+find "$R/etc/config" -type f ! -perm 600 -exec chmod 600 {} \; 2>/dev/null
+[ ! -f "$R/etc/uhttpd.key" ] || find "$R/etc/uhttpd.key" ! -perm 600 -exec chmod 600 {} \;
+exit 0

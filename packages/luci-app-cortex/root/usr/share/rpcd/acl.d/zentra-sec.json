@@ -1,0 +1,70 @@
+{
+	"zentra-sec": {
+		"description": "Grant access to the Policy Engine (zones, objects, policies, port forwarding, routes) and CyberSecure",
+		"read": {
+			"ubus": {
+				"network.interface": [
+					"dump"
+				],
+				"luci-rpc": [
+					"getHostHints",
+					"getDHCPLeases"
+				],
+				"service": [
+					"list"
+				],
+				"uci": [
+					"get",
+					"changes"
+				],
+				"luci.adblock-fast": [
+					"getInitStatus"
+				],
+				"zentra.sec": [
+					"ports",
+					"routes",
+					"threat",
+					"threat_lists"
+				]
+			},
+			"uci": [
+				"firewall",
+				"network",
+				"banip",
+				"adblock-fast",
+				"https-dns-proxy",
+				"cortex",
+				"dhcp"
+			]
+		},
+		"write": {
+			"ubus": {
+				"uci": [
+					"add",
+					"apply",
+					"confirm",
+					"delete",
+					"order",
+					"rename",
+					"set"
+				],
+				"luci.adblock-fast": [
+					"setInitAction"
+				],
+				"zentra.sec": [
+					"threat_lists_set",
+					"threat_action",
+					"threat_search"
+				]
+			},
+			"uci": [
+				"firewall",
+				"network",
+				"banip",
+				"adblock-fast",
+				"https-dns-proxy",
+				"cortex"
+			]
+		}
+	}
+}

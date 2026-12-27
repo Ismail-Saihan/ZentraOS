@@ -1,0 +1,38 @@
+#!/bin/sh
+# The ready-made scheduled tasks (Settings > System > Scheduled Tasks).
+. /lib/functions.sh
+
+log() { logger -t zentra-task "$1"; }
+
+# the networks of the Internet zone
+wans=''
+wan_zone() {
+	local name network
+	config_get name "$1" name
+	[ "$name" = wan ] || return
+	config_get network "$1" network
+	wans="$wans $network"
+}
+
+case "$1" in
+restart)
+	# Without a clock chip the time after a start is an old one until it is
+	# synchronised: the same minute can come round again.
+	read -r up _ < /proc/uptime
+	[ "${up%.*}" -ge 900 ] || { log "restart skipped, the router has just started"; exit 0; }
+	log "scheduled restart"
+	reboot
+	;;
+reconnect)
+	config_load firewall
+	config_foreach wan_zone zone
+	for n in $wans; do
+		[ "$(uci -q get "network.$n")" = interface ] || continue
+		log "reconnecting $n"
+		ifup "$n"
+	done
+	;;
+wifi-off) log "WiFi off"; wifi down ;;
+wifi-on) log "WiFi on"; wifi up ;;
+*) echo "usage: zentra-task restart|reconnect|wifi-off|wifi-on" >&2; exit 1 ;;
+esac

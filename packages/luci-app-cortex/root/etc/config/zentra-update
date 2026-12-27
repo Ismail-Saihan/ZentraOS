@@ -1,0 +1,3 @@
+
+config zentra-update 'main'
+	option auto '1'

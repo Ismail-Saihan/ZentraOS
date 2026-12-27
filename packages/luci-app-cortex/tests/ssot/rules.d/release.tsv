@@ -1,0 +1,6 @@
+# release: cortex-update, cortex-report, the Firmware (slot) card, the
+# report dialog and Settings > Updates. Scoped to the files this topic
+# owns; column 2 says where each fact lives. The package tests check the
+# copies that cannot import (config, uci-defaults, ACL, Makefile).
+10-second|sleep\(10000\)|SIP trace, 10 s	SIP trace length: cortex.report SIP_TRACE_S (status: sip_trace_seconds)	-	packages/luci-app-cortex/root/usr/share/rpcd/ucode/cortex-setup.uc	_('Include a 10-second phone (SIP) trace')
+1048576|/ 1024\)	byte sizes: cortex/data.js fmtBytes	-	packages/luci-app-cortex/root/usr/share/rpcd/ucode/cortex-setup.uc	Math.round(st.size / 1024)

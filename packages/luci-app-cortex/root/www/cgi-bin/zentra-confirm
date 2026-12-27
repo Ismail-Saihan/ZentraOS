@@ -1,0 +1,23 @@
+#!/usr/bin/ucode
+// Safe apply's confirmation (cortex.safeapply): POST with the one-time token
+// as the body -> { ok, wait, again }. Open without a login, because a browser
+// has none at a new address. It takes the 128-bit token that only the
+// signed-in page got, can only keep what that page applied, changes no
+// setting, and answers a wrong token as if nothing was waiting.
+//
+// Not an rpcd method, because only here the browser's port is known: a
+// connection from before the change proves nothing (the firewall lets
+// established ones pass), so confirm() answers it with again.
+'use strict';
+
+import { stdin, stdout } from 'fs';
+import { connect } from 'ubus';
+import { create, router_env } from 'cortex.safeapply';
+
+const len = +(getenv('CONTENT_LENGTH') ?? 0);
+let r = { ok: false };
+
+if (getenv('REQUEST_METHOD') == 'POST' && len == 32)
+	r = create(router_env(connect())).confirm(stdin.read(32), +getenv('REMOTE_PORT'));
+
+stdout.write(`Status: 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n\r\n${sprintf('%J', r)}\n`);

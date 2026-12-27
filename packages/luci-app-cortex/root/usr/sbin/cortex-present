@@ -1,0 +1,32 @@
+#!/bin/sh
+# MAC addresses that answer on the network right now, one per line.
+# A lease or an old neighbour entry says a device was here, not that it is.
+# Pages wait for this: one caller asks the network, the others get the last
+# answer. flock, not lock: it is free again when its holder is killed.
+cache=/tmp/cortex-present
+
+refresh() {
+	gw=" $(ip -4 route show default | awk '{print $3}' | tr '\n' ' ') "
+	for ip in $( { awk '{print $3}' /tmp/dhcp.leases 2>/dev/null; ip -4 neigh show | awk '/lladdr/ {print $1}'; } | sort -u); do
+		case "$gw" in *" $ip "*) continue ;; esac
+		set -- $(ip -4 neigh show to $ip)
+		case "$*" in *REACHABLE*|*PERMANENT*) continue ;; esac
+		# forget the old entry, so only a real answer brings the address back
+		[ "$2" = dev ] && ip neigh del $ip dev $3 2>/dev/null
+		ping -c1 -W1 $ip >/dev/null 2>&1 &
+	done
+	wait
+	ip neigh show | awk '/REACHABLE|DELAY|PROBE/ { for (i = 1; i < NF; i++) if ($i == "lladdr") print toupper($(i + 1)) }' | sort -u > $cache.new
+	mv $cache.new $cache
+	/usr/sbin/cortex-wifiseen
+}
+
+if [ ! -f $cache ] || [ $(($(date +%s) - $(date -r $cache +%s))) -ge 10 ]; then
+	( flock -n 9 && refresh ) 9>$cache.lock
+	# the first answer since the start is on its way
+	for i in 1 2 3; do [ -f $cache ] && break; sleep 1; done
+fi
+
+cat $cache 2>/dev/null
+[ -f /etc/cortex-wifiseen ] && sed 's/^/wifi|/' /etc/cortex-wifiseen
+exit 0

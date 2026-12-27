@@ -1,0 +1,19 @@
+{
+	"zentra-update": {
+		"description": "Online updates",
+		"read": {
+			"ubus": {
+				"uci": [ "get", "changes" ],
+				"zentra.update": [ "status" ]
+			},
+			"uci": [ "zentra-update" ]
+		},
+		"write": {
+			"ubus": {
+				"uci": [ "set" ],
+				"zentra.update": [ "check", "skip", "install" ]
+			},
+			"uci": [ "zentra-update" ]
+		}
+	}
+}

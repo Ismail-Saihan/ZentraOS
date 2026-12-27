@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# Settings > System > Scheduled Tasks: writes /etc/config/cortex-tasks into
+# root's crontab, next to the lines of the services.
+
+# before cron
+START=49
+USE_PROCD=1
+
+start_service() {
+	ucode -S /usr/libexec/zentra-tasks
+}
+
+service_triggers() {
+	procd_add_reload_trigger cortex-tasks
+}

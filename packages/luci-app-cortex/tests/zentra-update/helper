@@ -1,0 +1,6 @@
+#!/bin/sh
+# stands in for zentra-system: check-image | flash SHA keep
+case $1 in
+check-image) printf '{"ok":true,"keep":true,"sha256":"%s"}' "$(sha256sum "$T/firmware.bin" | cut -d' ' -f1)" ;;
+flash) echo "$*" > "$T/flashed" ;;
+esac

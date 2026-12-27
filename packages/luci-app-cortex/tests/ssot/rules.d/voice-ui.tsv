@@ -1,0 +1,6 @@
+# voice-ui: Settings > Phone (cortex/voice.js) and the Web Phone page read
+# the voice and TR-069 rules from cortex.voice status (g2425g-voice voice.uc).
+# Their one fallback for an older router is voice.js FALLBACK, written as
+# "key: value"; these rules catch the copies in use (|| x, ?? x, == x,
+# placeholders, regex literals), so FALLBACK itself does not match.
+'cortex', 'setup', 'country'	the one country value and its uci path (SSOT): cortex/tzcountry.js COUNTRY	cortex/tzcountry.js	-	uci.get('cortex', 'setup', 'country')

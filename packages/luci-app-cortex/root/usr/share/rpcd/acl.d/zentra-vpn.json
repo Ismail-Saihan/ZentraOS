@@ -1,0 +1,18 @@
+{
+	"zentra-vpn": {
+		"description": "Grant access to OpenVPN in the VPN settings: profiles and sign-ins are written, never read back; the files of people who may connect can be downloaded by whoever may change settings",
+		"read": {
+			"ubus": {
+				"zentra.vpn": [ "status" ],
+				"zentra.wan": [ "ddns_status" ]
+			},
+			"uci": [ "network", "firewall", "dhcp" ]
+		},
+		"write": {
+			"ubus": {
+				"zentra.vpn": [ "check", "store", "server_keys", "person_keys", "person_file", "reconnect" ]
+			},
+			"uci": [ "network", "firewall", "dhcp" ]
+		}
+	}
+}

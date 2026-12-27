@@ -1,0 +1,63 @@
+#!/bin/sh /etc/rc.common
+# Per-device speed limits for Cortex (Client Devices > Settings).
+# Matches the device's MAC on the LAN bridge, so IPv4 and IPv6 are covered
+# without a fixed address. Limits traffic through the router, not LAN to LAN.
+
+START=97
+USE_PROCD=1
+RULES=/var/run/cortex-limit.nft
+
+add_limit() {
+	local mac down up
+	config_get mac "$1" mac
+	config_get down "$1" down
+	config_get up "$1" up
+
+	echo "$mac" | grep -qE '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' || return 0
+	rule "$down" "daddr $mac" DOWN
+	rule "$up" "saddr $mac" UP
+}
+
+# $1 Mbit/s, $2 match, $3 chain
+rule() {
+	case "$1" in ''|*[!0-9]*) return 0 ;; esac
+	[ "$1" -ge 1 ] && [ "$1" -le 10000 ] || return 0
+	local bytes=$(($1 * 125000)) burst
+	burst=$((bytes / 8))
+	# room for one aggregated (GRO) packet
+	[ "$burst" -ge 131072 ] || burst=131072
+	eval "$3=\"\${$3}		ether $2 limit rate over $bytes bytes/second burst $burst bytes counter drop
+\""
+}
+
+start_service() {
+	local DOWN= UP=
+	config_load cortex-limit
+	config_foreach add_limit limit
+
+	cat > "$RULES" <<NFT
+table bridge cortex_limit
+delete table bridge cortex_limit
+table bridge cortex_limit {
+	chain download {
+		type filter hook output priority 0; policy accept;
+$DOWN	}
+	chain upload {
+		type filter hook input priority 0; policy accept;
+$UP	}
+}
+NFT
+	nft -f "$RULES" || logger -t cortex-limit "could not apply speed limits"
+}
+
+stop_service() {
+	nft delete table bridge cortex_limit 2>/dev/null
+}
+
+reload_service() {
+	start_service
+}
+
+service_triggers() {
+	procd_add_reload_trigger cortex-limit
+}

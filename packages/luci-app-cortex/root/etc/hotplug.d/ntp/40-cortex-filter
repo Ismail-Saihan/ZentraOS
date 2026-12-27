@@ -1,0 +1,12 @@
+# The content filter checks the certificate of its list servers, which fails
+# while the clock is wrong (no battery: it starts at an old time). Once the time
+# is known, load lists again that failed; the first attempt gets time to end.
+[ "$ACTION" = unsync ] || [ -e "${MARK:=/var/run/cortex-filter.synced}" ] || {
+	touch "$MARK"
+	(
+		sleep 90
+		[ "$(uci -q get adblock-fast.config.enabled)" = 1 ] || exit 0
+		[ -n "$(ubus call service list '{"name":"adblock-fast"}' | jsonfilter -e '@["adblock-fast"].data.errors[0].code')" ] || exit 0
+		"${ADB:-/etc/init.d/adblock-fast}" dl
+	) >/dev/null 2>&1 &
+}

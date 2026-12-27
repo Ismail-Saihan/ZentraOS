@@ -1,0 +1,28 @@
+#!/bin/sh
+# The update schedule of the block lists used to be only in the crontab.
+# Keep it in the settings, so that a change can wait and be undone there.
+if [ -f /etc/config/cortex ] && ! uci -q get cortex.lists >/dev/null; then
+	ucode -e '
+		import { readfile } from "fs";
+		import { cursor } from "uci";
+		import { cron_parse } from "cortex.sec";
+
+		const c = cursor(), s = cron_parse(readfile("/etc/crontabs/root"));
+
+		c.set("cortex", "lists", "lists");
+		for (let k in [ "mode", "hour", "minute", "weekday" ])
+			c.set("cortex", "lists", k, `${s[k]}`);
+		c.commit("cortex");
+	'
+fi
+
+# The content filter records each list's size in its settings file, and the
+# values stay behind as unsaved changes. Keep them in memory instead (this
+# also spares the flash), and drop the ones left over.
+[ -f /etc/config/adblock-fast ] || exit 0
+uci -q revert adblock-fast
+[ "$(uci -q get adblock-fast.config.update_config_sizes)" = 0 ] || {
+	uci -q set adblock-fast.config.update_config_sizes=0
+	uci commit adblock-fast
+}
+exit 0

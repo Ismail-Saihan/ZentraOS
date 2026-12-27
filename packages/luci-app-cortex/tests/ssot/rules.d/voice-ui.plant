@@ -1,0 +1,8 @@
+const PHONES = { line0: _('Phone port') };
+return `${m}:${String(s % 60).padStart(2, '0')}`;
+return [ 'phone-missed', 'Missed' ];
+const FWDOC = 'https://github.com/dtechterminal/g2425g-openwrt#x';
+E('span', { 'class': 'u-chip bad' }, [ 'Incomplete' ])
+_('%d MB').format(Math.round(+r.size / 1048576))
+const cur = st.voice.region || 'us';
+uci.get('cortex', 'setup', 'country')

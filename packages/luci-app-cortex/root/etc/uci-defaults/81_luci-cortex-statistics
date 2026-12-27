@@ -1,0 +1,4 @@
+#!/bin/sh
+# First start of an image: settings of an older version, chart history.
+/usr/libexec/zentra-migrate
+exit 0

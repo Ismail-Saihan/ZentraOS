@@ -1,0 +1,11 @@
+#!/bin/sh /etc/rc.common
+# Settings from 1.0, before the services that read them start.
+START=14
+
+boot() {
+	/usr/libexec/zentra-migrate
+}
+
+start() {
+	/usr/libexec/zentra-migrate
+}

@@ -1,0 +1,3 @@
+# ovpn: OpenVPN of Settings > VPN
+/etc/openvpn/zentra|/var/run/zentra-ovpn	where an OpenVPN keeps its files: cortex.ovpn DIR, RUN	root/usr/share/ucode/cortex/ovpn.uc,root/etc/init.d/zentra-vpn,root/lib/netifd/proto/openvpn.sh,htdocs/luci-static/resources/cortex/ovpn.js	all	readfile('/etc/openvpn/zentra/office/auth')
+(port|PORT)[^a-z0-9]{1,6}1194\b	OpenVPN's port: cortex.ovpn PORT, sent as port in zentra.vpn status	root/usr/share/ucode/cortex/ovpn.uc	all	port: '1194'

@@ -1,0 +1,5 @@
+{
+	"config": "dhcp",
+	"init": "dnsmasq",
+	"affects": [ "odhcpd" ]
+}

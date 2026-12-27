@@ -1,0 +1,28 @@
+{
+	"admin/settings/internet/ddns": {
+		"title": "Dynamic DNS",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/ddns"
+		},
+		"depends": {
+			"acl": [
+				"zentra-wan"
+			]
+		}
+	},
+	"admin/settings/internet/upnp": {
+		"title": "UPnP",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/upnp"
+		},
+		"depends": {
+			"acl": [
+				"zentra-wan"
+			]
+		}
+	}
+}

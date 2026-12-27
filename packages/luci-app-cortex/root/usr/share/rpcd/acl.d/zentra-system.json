@@ -1,0 +1,39 @@
+{
+	"zentra-system": {
+		"description": "The pages under Settings > System, and Logs",
+		"read": {
+			"cgi-io": [ "backup" ],
+			"file": {
+				"/sbin/logread": [ "exec" ],
+				"/bin/dmesg -r": [ "exec" ]
+			},
+			"ubus": {
+				"cortex.clientid": [ "get_settings" ],
+				"cortex.isp": [ "status" ],
+				"file": [ "exec" ],
+				"iwinfo": [ "countrylist" ],
+				"luci": [ "getTimezones" ],
+				"luci-rpc": [ "getWirelessDevices" ],
+				"system": [ "board", "info" ],
+				"uci": [ "get", "changes" ],
+				"zentra.system": [ "status", "services", "tasks", "task_check", "ssh_keys", "processes", "connections", "job" ]
+			},
+			"uci": [ "cortex", "cortex-led", "cortex-tasks", "dropbear", "firewall", "luci", "network", "system", "uhttpd", "wireless" ]
+		},
+		"write": {
+			"cgi-io": [ "upload" ],
+			"file": {
+				"/tmp/firmware.bin": [ "write" ],
+				"/tmp/backup.tar.gz": [ "write" ]
+			},
+			"ubus": {
+				"luci": [ "setLocaltime", "setPassword" ],
+				"system": [ "reboot" ],
+				"uci": [ "add", "set", "delete", "revert", "apply", "confirm" ],
+				"zentra.system": [ "service", "ssh_key_add", "ssh_key_remove", "new_cert", "diag_start", "diag_stop",
+					"image_check", "image_flash", "backup_check", "backup_restore", "factory_reset", "discard" ]
+			},
+			"uci": [ "cortex", "cortex-led", "cortex-tasks", "dropbear", "luci", "system", "uhttpd", "wireless" ]
+		}
+	}
+}

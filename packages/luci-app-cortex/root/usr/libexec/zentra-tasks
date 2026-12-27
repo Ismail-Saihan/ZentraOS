@@ -1,0 +1,68 @@
+#!/usr/bin/ucode -S
+// Puts the tasks of /etc/config/cortex-tasks into root's crontab. DONE holds
+// the lines written last time: they go when their task is gone. Tasks typed
+// into the crontab by hand, or from before this list, are taken into it.
+// Licensed to the public under the Apache License 2.0.
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { CRONTAB, CRONTAB_LOCK } from 'cortex.common';
+import { task_line, tasks_merge } from 'zentra.system';
+
+const CONF = 'cortex-tasks', DONE = '/etc/cortex-tasks.done';
+
+/* there in full or not at all */
+function replace_file(path, text) {
+	const tmp = `${path}.new`;
+
+	if (fs.writefile(tmp, text) != null && fs.chmod(tmp, 0600) && fs.rename(tmp, path)) return true;
+	fs.unlink(tmp);
+
+	return false;
+}
+
+/* the lock every writer of the crontab takes (cortex.common; a dead holder's is taken over after 30 s) */
+let locked = false;
+
+for (let i = 0; i < 350 && !(locked = fs.mkdir(CRONTAB_LOCK, 0700)); i++)
+	if (!(time() - (fs.stat(CRONTAB_LOCK)?.mtime ?? time()) > 30 && fs.rmdir(CRONTAB_LOCK)))
+		sleep(100);
+if (!locked) exit(1);
+
+const c = cursor(), want = [];
+
+if (!fs.access(`/etc/config/${CONF}`)) fs.writefile(`/etc/config/${CONF}`, '');
+c.load(CONF);
+c.foreach(CONF, 'task', (s) => {
+	const l = task_line({ on: s.on != '0', when: s.when, task: s.task, command: s.command, name: s.name });
+
+	if (l.line) push(want, l.line);
+});
+
+const old = fs.readfile(CRONTAB) ?? '';
+const r = tasks_merge(old, filter(split(fs.readfile(DONE) ?? '', '\n'), length), want);
+let ok = true;
+
+for (let t in r.adopt) {
+	const s = c.add(CONF, 'task');
+
+	c.set(CONF, s, 'on', t.on ? '1' : '0');
+	c.set(CONF, s, 'when', t.when);
+	c.set(CONF, s, t.task ? 'task' : 'command', t.task ?? t.command);
+	if (t.name) c.set(CONF, s, 'name', t.name);
+	push(want, t.line);
+}
+if (length(r.adopt)) ok = c.commit(CONF);
+
+if (ok && r.text != old) {
+	fs.mkdir('/etc/crontabs', 0755);
+	ok = replace_file(CRONTAB, r.text);
+}
+const done = length(want) ? join('\n', want) + '\n' : '';
+if (ok && done != (fs.readfile(DONE) ?? '')) ok = replace_file(DONE, done);
+fs.rmdir(CRONTAB_LOCK);
+
+/* start, not only reload: cron does not run while there is no job */
+if (ok && r.text != old) system([ '/etc/init.d/cron', 'restart' ]);
+exit(ok ? 0 : 1);

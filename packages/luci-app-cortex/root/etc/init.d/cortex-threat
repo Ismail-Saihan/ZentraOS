@@ -1,0 +1,27 @@
+#!/bin/sh /etc/rc.common
+# Applies banIP settings saved on the CyberSecure page: banIP has no
+# reload trigger of its own. A reload with the switch off removes its rules.
+
+START=96
+USE_PROCD=1
+BAN=/etc/init.d/banip
+
+start_service() { :; }
+
+# banIP refuses while an earlier run still loads its lists, which would lose
+# the change: try again for up to five minutes
+reload_service() {
+	[ -x "$BAN" ] || return 0
+	(
+		n=0
+		until $BAN reload; do
+			n=$((n + 1))
+			[ "$n" -ge 30 ] && { logger -t cortex-threat "banIP stayed busy: its new settings are not active yet"; exit 1; }
+			sleep 10
+		done
+	) >/dev/null 2>&1 1000>&- &
+}
+
+service_triggers() {
+	procd_add_reload_trigger banip
+}

@@ -1,0 +1,208 @@
+#!/usr/bin/ucode -S
+// The longer jobs of the System pages, run by zentra-job. Prints one JSON
+// object: { ok: true, ... } or { error: code }.
+//   check-image, flash SHA256 keep|clean
+//   check-backup, restore SHA256
+//   reset, new-cert, service NAME ACTION
+// Licensed to the public under the Apache License 2.0.
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { UPLOAD, HELD, JOBS, archive_files, flash_size, service_problem } from 'zentra.system';
+
+/* commands in here are fixed text: what a page sends goes to system([]) */
+function run(cmd) {
+	const p = fs.popen(cmd, 'r');
+	const out = p?.read('all') ?? '';
+
+	return { out, code: p ? p.close() : -1 };
+}
+
+/* a command's JSON answer, {} when it is none */
+function parse(text) {
+	try { return json(text) ?? {}; }
+	catch (e) { return {}; }
+}
+
+const sha256 = (path) => match(run(`sha256sum ${path}`).out, /^([0-9a-f]{64}) /)?.[1];
+
+/* the upload, moved to where the page cannot change it any more */
+function hold(kind) {
+	fs.unlink(HELD[kind]);
+	fs.unlink(`${JOBS}/${kind}.json`);
+
+	if (fs.lstat(UPLOAD[kind])?.type != 'file' || !fs.rename(UPLOAD[kind], HELD[kind]))
+		return null;
+
+	return { size: fs.stat(HELD[kind])?.size, sha256: sha256(HELD[kind]) };
+}
+
+const remember = (kind, r) => fs.writefile(`${JOBS}/${kind}.json`, sprintf('%J', r));
+
+/* the checked file, if it is still the one the owner said yes to */
+function checked(kind, sum) {
+	const r = parse(fs.readfile(`${JOBS}/${kind}.json`) ?? '');
+
+	return r.ok && match(sum ?? '', /^[0-9a-f]{64}$/) && r.sha256 == sum && sha256(HELD[kind]) == sum ? r : null;
+}
+
+const actions = {
+	'check-image': function() {
+		const r = hold('image');
+
+		if (!r)
+			return { error: 'upload' };
+
+		const meta = `${JOBS}/image.meta`;
+		const v = parse(run(`/usr/libexec/validate_firmware_image ${HELD.image} 2>/dev/null`).out);
+		const t = run(`/sbin/sysupgrade --test ${HELD.image} 2>&1`);
+
+		run(`fwtool -q -i ${meta} ${HELD.image} 2>/dev/null`);
+
+		const m = parse(fs.readfile(meta) ?? '');
+		const max = flash_size(fs.readfile);
+
+		fs.unlink(meta);
+		/* an image that names no device is refused, too */
+		r.device = !!v.tests?.fwtool_device_match && !!m.supported_devices;
+		r.fits = !(max > 0) || r.size < max;
+		r.keep = !!v.allow_backup;
+		r.version = m.version?.version;
+		r.board = m.version?.board;
+		r.ok = !!v.valid && t.code == 0 && r.device && r.fits && !!r.sha256;
+		r.message = r.ok ? null : substr(trim(t.out), 0, 600);
+
+		if (r.ok)
+			remember('image', r);
+		else
+			fs.unlink(HELD.image);
+
+		return r;
+	},
+
+	flash: function(sum, how) {
+		const r = checked('image', sum);
+
+		if (!r)
+			return { error: 'unchecked' };
+		if (how == 'keep' && !r.keep)
+			return { error: 'keep' };
+
+		const rc = system([ '/sbin/sysupgrade', ...(how == 'keep' ? [] : [ '-n' ]), HELD.image ]);
+
+		return rc == 0 ? { ok: true } : { error: 'failed', code: rc };
+	},
+
+	'check-backup': function() {
+		const r = hold('backup');
+
+		if (!r)
+			return { error: 'upload' };
+
+		const t = run(`tar -tzf ${HELD.backup} 2>/dev/null`);
+		const a = t.code == 0 ? archive_files(t.out) : { error: 'archive' };
+
+		if (a.error) {
+			fs.unlink(HELD.backup);
+			return a;
+		}
+
+		/* the name and the address the router will have, from the archive
+		 * (in root's own directory, and no more than a settings file can be) */
+		const dir = `${JOBS}/backup.d`;
+
+		fs.mkdir(dir, 0700);
+		for (let f in [ 'network', 'system' ])
+			for (let p in [ 'etc/config/', './etc/config/' ])
+				if (`${p}${f}` in a.files)
+					run(`tar -xzOf ${HELD.backup} ${p}${f} 2>/dev/null | head -c 262144 > ${dir}/${f}`);
+
+		const c = cursor(dir, `${dir}/.delta`);
+		const ip = c.get('network', 'lan', 'ipaddr');
+
+		r.lan = match((type(ip) == 'array' ? ip[0] : ip) ?? '', /^[0-9.]+/)?.[0];
+		r.hostname = c.get('system', '@system[0]', 'hostname');
+		r.files = sort(map(a.files, (f) => replace(f, /^\.\//, '')));
+		fs.unlink(`${dir}/network`);
+		fs.unlink(`${dir}/system`);
+		fs.rmdir(`${dir}/.delta`);
+		fs.rmdir(dir);
+		r.ok = !!r.sha256;
+		remember('backup', { ok: r.ok, sha256: r.sha256 });
+
+		return r;
+	},
+
+	restore: function(sum) {
+		if (!checked('backup', sum))
+			return { error: 'unchecked' };
+
+		const rc = system([ '/sbin/sysupgrade', '-q', '--restore-backup', HELD.backup ]);
+
+		if (rc != 0)
+			return { error: 'failed', code: rc };
+
+		fs.unlink(HELD.backup);
+		run('sync');
+		/* after this answer has been read */
+		run('(sleep 3; reboot) >/dev/null 2>&1 &');
+
+		return { ok: true };
+	},
+
+	reset: function() {
+		const rc = system([ '/sbin/firstboot', '-r', '-y' ]);
+
+		return rc == 0 ? { ok: true } : { error: 'failed', code: rc };
+	},
+
+	'new-cert': function() {
+		const c = cursor();
+		const cert = '/etc/uhttpd.crt', key = '/etc/uhttpd.key';
+		const name = match(c.get('system', '@system[0]', 'hostname') ?? '', /^[A-Za-z0-9-]{1,63}$/)?.[0] ?? 'router';
+
+		if ((c.get('uhttpd', 'main', 'cert') ?? cert) != cert)
+			return { error: 'other' };
+
+		const rc = system([ '/usr/sbin/px5g', 'selfsigned', '-der', '-days', '397', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+			'-keyout', `${key}.new`, '-out', `${cert}.new`, '-subj', `/C=ZZ/O=ZentraOS/CN=${name}`,
+			'-addext', 'extendedKeyUsage=serverAuth', '-addext', `subjectAltName=DNS:${name}` ]);
+
+		if (rc != 0 || !fs.stat(`${key}.new`)?.size || !fs.stat(`${cert}.new`)?.size) {
+			fs.unlink(`${key}.new`);
+			fs.unlink(`${cert}.new`);
+			return { error: 'failed', code: rc };
+		}
+
+		fs.chmod(`${key}.new`, 0600);
+		fs.rename(`${key}.new`, key);
+		fs.rename(`${cert}.new`, cert);
+		run('(sleep 2; /etc/init.d/uhttpd restart) >/dev/null 2>&1 &');
+
+		return { ok: true };
+	},
+
+	service: function(name, action) {
+		const why = service_problem(name, action);
+
+		if (why)
+			return { error: why };
+
+		const rc = system([ `/etc/init.d/${name}`, action ]);
+
+		return rc == 0 ? { ok: true } : { error: 'failed', code: rc };
+	}
+};
+
+const act = actions[shift(ARGV) ?? ''];
+
+if (!act) {
+	warn('usage: zentra-system check-image | flash | check-backup | restore | reset | new-cert | service\n');
+	exit(1);
+}
+
+const r = act(...ARGV);
+
+printf('%J\n', r);
+exit(r.error ? 1 : 0);

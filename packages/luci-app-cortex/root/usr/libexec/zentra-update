@@ -1,0 +1,148 @@
+#!/usr/bin/ucode -S
+// ZentraOS online updates.
+//   check            fetch the version file of the newest release, accept it
+//                    only with our signature, note what it offers
+//   cron             check, when automatic checks are on
+//   install VERSION  download that version into RAM, compare, install it with
+//                    the settings kept (run by zentra-job)
+// The image is never stored on the flash and never fetched ahead of time.
+// The ZU_* variables are for the host tests.
+// Licensed to the public under the Apache License 2.0.
+'use strict';
+
+import * as fs from 'fs';
+import { cursor } from 'uci';
+import { UPLOAD, JOBS } from 'zentra.system';
+import { REPO, RELEASE, DIR, version_of, newer, manifest, busy } from 'zentra.update';
+
+const env = (k, v) => getenv(k) ?? v;
+const dir = env('ZU_DIR', DIR), pub = env('ZU_PUB', '/usr/share/zentra/update.pub');
+const CURL = env('ZU_CURL', '/usr/bin/curl'), USIGN = env('ZU_USIGN', '/usr/bin/usign');
+const HELPER = env('ZU_HELPER', '/usr/libexec/zentra-system'), CRON = env('ZU_CRON', '/etc/init.d/cron');
+const image = env('ZU_IMAGE', UPLOAD.image), base = `${REPO}/releases/latest/download`;
+const current = () => version_of(trim(fs.readfile(env('ZU_RELEASE', RELEASE)) ?? ''));
+
+/* there in full or not at all: the page reads these while they are written */
+function put(name, value) {
+	fs.writefile(`${dir}/${name}.new`, sprintf('%J', value));
+	fs.rename(`${dir}/${name}.new`, `${dir}/${name}`);
+}
+
+function get(name) {
+	try { return json(fs.readfile(`${dir}/${name}`)); }
+	catch (e) { return null; }
+}
+
+/* only https, also after GitHub's redirect */
+const fetch_argv = (url, to, max, seconds) => [ CURL, '-fsSL', '--proto', '=https', '--proto-redir', '=https',
+	'--connect-timeout', '15', '--max-time', `${seconds}`, '--max-filesize', `${max}`, '-o', to, url ];
+
+/* -> the verified version file, or { error } */
+function fetch() {
+	const m = `${dir}/version.json`, sig = `${dir}/version.json.sig`;
+
+	fs.unlink(m);
+	fs.unlink(sig);
+	if (system(fetch_argv(`${base}/version.json`, m, 65536, 30)) || system(fetch_argv(`${base}/version.json.sig`, sig, 4096, 30)))
+		return { error: 'network' };
+	if (system([ USIGN, '-V', '-q', '-m', m, '-p', pub, '-x', sig ]))
+		return { error: 'signature' };
+
+	return manifest(fs.readfile(m));
+}
+
+function check() {
+	const r = fetch(), last = get('status.json');
+
+	/* an unreachable server does not take back what was already found */
+	if (r.error)
+		put('status.json', { ...(last ?? {}), checked: time(), error: r.error });
+	else
+		put('status.json', { checked: time(), ...r });
+
+	return r.error ? 1 : 0;
+}
+
+function install(version) {
+	const step = (phase, percent, error) => put('progress.json', { phase, percent, version, error, time: time() });
+
+	if (busy(dir))
+		return 1;
+	fs.writefile(`${dir}/busy`, `${time()}`);
+
+	/* no scheduled task restarts or changes anything meanwhile */
+	system([ CRON, 'stop' ]);
+
+	const fail = (code) => {
+		fs.unlink(image);
+		step('error', 0, code);
+		fs.unlink(`${dir}/busy`);
+		system([ CRON, 'start' ]);
+		return 1;
+	};
+
+	step('download', 0);
+
+	const r = fetch();
+
+	if (r.error)
+		return fail(r.error);
+	if (r.version != version || !newer(r.version, current()))
+		return fail('changed');
+
+	const free = +(match(fs.readfile(env('ZU_MEMINFO', '/proc/meminfo')) ?? '', /MemAvailable: +([0-9]+)/)?.[1] ?? 0) * 1024;
+
+	if (free < r.size + 16 * 1024 * 1024)
+		return fail('memory');
+
+	const rc = `${dir}/curl.rc`;
+
+	fs.unlink(rc);
+	fs.unlink(image);
+	system([ '/bin/sh', '-c', 'rc=$1; shift; ("$@"; echo $? >"$rc") >/dev/null 2>&1 &', 'fetch', rc, ...fetch_argv(r.url, image, r.size, 900) ]);
+	while (fs.stat(rc) == null) {
+		sleep(1000);
+		step('download', min(99, int((fs.stat(image)?.size ?? 0) * 100 / r.size)));
+		fs.writefile(`${dir}/busy`, `${time()}`);
+	}
+	if (trim(fs.readfile(rc) ?? '') != '0')
+		return fail('download');
+
+	step('verify', 100);
+
+	/* the firmware page's own checks: whole, made for this router, keeps settings */
+	fs.mkdir(env('ZU_JOBS', JOBS), 0700);
+
+	const p = fs.popen(`${HELPER} check-image`, 'r');
+	let c = null;
+
+	try { c = json(p?.read('all')); }
+	catch (e) { c = null; }
+	p?.close();
+
+	if (!c?.ok || !c.keep || c.sha256 != r.sha256)
+		return fail('image');
+
+	step('install', 100);
+	if (system([ HELPER, 'flash', r.sha256, 'keep' ]))
+		return fail('install');
+
+	return 0;
+}
+
+fs.mkdir(dir, 0700);
+
+const cmd = ARGV[0];
+
+if (cmd == 'check')
+	exit(check());
+if (cmd == 'cron') {
+	const c = cursor();
+
+	exit(c.get('zentra-update', 'main', 'auto') == '0' || busy(dir) ? 0 : check());
+}
+if (cmd == 'install' && version_of(ARGV[1]) == ARGV[1])
+	exit(install(ARGV[1]));
+
+warn('usage: zentra-update check | cron | install VERSION\n');
+exit(2);

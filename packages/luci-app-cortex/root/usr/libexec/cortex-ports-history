@@ -1,0 +1,11 @@
+#!/bin/sh
+# Run by collectd (exec plugin): hands the counters cortex-live saves every
+# minute to the graphs, under the names the interface plugin would use.
+HOST="${COLLECTD_HOSTNAME:-$(uname -n)}"
+
+while :; do
+	[ -r /var/run/cortex-counters ] && while read -r dev rx tx; do
+		echo "PUTVAL \"$HOST/interface-$dev/if_octets\" interval=60 N:$rx:$tx"
+	done < /var/run/cortex-counters
+	sleep 60
+done

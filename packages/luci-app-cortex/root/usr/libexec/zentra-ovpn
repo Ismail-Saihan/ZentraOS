@@ -1,0 +1,342 @@
+#!/usr/bin/ucode
+// OpenVPN of Settings > VPN on the router (logic: cortex.ovpn).
+//   keys <if>         make the server's certificates, once
+//   prepare <if>      write what OpenVPN runs with (netifd protocol openvpn)
+//   event <if>        OpenVPN's own script: connected, or disconnected
+//   blocked <if>      exit 0 when trying again would not help
+//   upnp <if> on|off  ask the router in front to forward the server's port
+//   schedule [setup]  VPNs with on/off times; setup writes the crontab lines
+//   clean [seconds]   delete the files of VPNs and people that are gone
+//   retry             one new try for VPNs whose password or file was replaced
+//   trim              keep the logs small
+//   keep              one ping through each client that is to stay connected
+// Licensed to the public under the Apache License 2.0.
+'use strict';
+
+import { readfile, writefile, unlink, mkdir, chmod, stat, lsdir, rmdir, access, readlink } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as o from 'cortex.ovpn';
+import * as igd from 'cortex.igd';
+import { router_env } from 'cortex.safeapply';
+import { wifi_off, wifi_cron } from 'cortex.zentrawan';
+import { crontab_update } from 'cortex.common';
+
+const LOG_MAX = 65536;
+const DHCP = 'dnsmasq';
+
+const cmd = ARGV[0], n = ARGV[1], arg = ARGV[2];
+const c = cursor();
+const log = (msg) => system([ 'logger', '-t', 'vpn', msg ]);
+const vpns = () => { const out = []; c.load('network'); c.foreach('network', 'interface', (s) => { if (s.proto == o.PROTO) push(out, s); }); return out; };
+
+/* the zones of the local networks: { name, nets: { interface: subnet } } */
+function zones() {
+	const out = [];
+
+	c.load('firewall'); c.load('network');
+	c.foreach('firewall', 'zone', (z) => {
+		const nets = {};
+
+		for (let i in o.list(z.network)) {
+			const s = c.get_all('network', i);
+			const ip = s?.proto == 'static' ? o.list(s.ipaddr)[0] : null;
+			const net = !ip ? null : o.subnet(index(ip, '/') > 0 ? ip : `${ip}/${o.mask_bits(s.netmask ?? '255.255.255.0')}`);
+
+			if (net) nets[i] = `${net.net}/${net.bits}`;
+		}
+		if (z.name != 'wan' && length(nets)) push(out, { name: z.name, nets });
+	});
+
+	return out;
+}
+
+/* these files were in use, so they do not wait for Apply Changes */
+function mark_used(d) {
+	if (!access(`${d}/used`)) writefile(`${d}/used`, '');
+}
+
+/* what a new try depends on: the file and sign-in, a server's port */
+const attempt = (s) => join(' ', [ s.cortex_rev ?? '', s.cortex_transport ?? '', s.cortex_port ?? '' ]);
+
+function prepare() {
+	const s = c.get_all('network', n), d = `${o.DIR}/${n}`, run = `${o.RUN}/${n}`;
+	let conf = null;
+
+	if (s?.proto != o.PROTO) return 1;
+	mkdir(o.RUN, 0700); mkdir(run, 0700);
+	for (let f in [ 'log', 'status', 'state' ]) unlink(`${run}/${f}`);
+	writefile(`${run}/tried`, attempt(s));
+
+	if (s.cortex_role == 'server') {
+		const lan = filter(zones(), (z) => z.name == 'lan')[0];
+
+		if (system([ o.CLI, 'keys', n ]) == 0)
+			conf = o.server_conf(n, s, lan ? values(lan.nets) : []);
+
+		mkdir(`${run}/people`, 0700);
+		for (let f in lsdir(`${run}/people`)) unlink(`${run}/people/${f}`);
+		c.foreach('network', o.people_type(n), (p) => {
+			const t = o.is_person(p['.name']) ? o.person_conf(s, p) : null;
+
+			if (t) writefile(`${run}/people/${p['.name']}`, t);
+		});
+	}
+	else {
+		const f = o.files_dir(n, s.cortex_rev), profile = readfile(`${f}/profile.ovpn`);
+
+		mark_used(f);
+		if (profile) conf = o.client_conf(n, profile, { auth: access(`${f}/auth`), askpass: access(`${f}/askpass`) }, f);
+	}
+
+	if (!conf) {
+		writefile(`${run}/log`, 'Options error: this VPN has no usable file or settings\n');
+		log(`${n}: cannot start, its file or settings are missing`);
+		return 1;
+	}
+	writefile(`${run}/conf`, conf);
+	chmod(`${run}/conf`, 0600);
+	/* started once: its files are deleted soon after its section is gone */
+	mark_used(d);
+
+	return 0;
+}
+
+/* the authority and the server's certificate, made once */
+function keys_of() {
+	const d = `${o.DIR}/${n}`, z = '/usr/libexec/zentra-cert', years = '7300';
+	const run = (...a) => system(a) == 0;
+
+	mkdir('/etc/openvpn', 0755); mkdir(o.DIR, 0700); mkdir(d, 0700); mkdir(`${d}/people`, 0700);
+	/* not applied yet, maybe with the name of a removed one: wait from now */
+	if (!c.get('network', n)) { for (let f in [ 'used', 'waits' ]) unlink(`${d}/${f}`); writefile(`${d}/waits`, ''); }
+	if (access(`${d}/tc.key`) && access(`${d}/server.crt`)) return 0;
+	/* half made: start again, nobody has a file yet */
+	for (let f in [ 'ca.key', 'ca.crt', 'server.key', 'server.crt', 'tc.key' ]) unlink(`${d}/${f}`);
+
+	return run(z, 'ca', `${d}/ca.key`, `${d}/ca.crt`, `Zentra VPN ${n}`, years) &&
+		run(z, 'issue', `${d}/ca.key`, `${d}/ca.crt`, `${d}/server.key`, `${d}/server.crt`, 'server', 'server', years) &&
+		run('openvpn', '--genkey', 'tls-crypt', `${d}/tc.key`) && chmod(`${d}/tc.key`, 0600) ? 0 : 1;
+}
+
+/* dnsmasq asks other servers for some domains; it reads that only at its start */
+function names(text) {
+	let dir = null;
+
+	c.load('dhcp');
+	c.foreach('dhcp', DHCP, (s) => { dir ??= s.confdir ?? `/tmp/${DHCP}.${s['.name']}.d`; });
+	if (!dir || !stat(dir)) return;
+
+	const f = `${dir}/zentra-${n}.conf`;
+
+	if ((readfile(f) ?? '') == text) return;
+	if (length(text)) writefile(f, text); else unlink(f);
+	system([ `/etc/init.d/${DHCP}`, 'restart' ]);
+}
+
+function event() {
+	const env = getenv(), s = c.get_all('network', n), run = `${o.RUN}/${n}`;
+	const tell = (m) => connect()?.call('network.interface', 'notify_proto', m);
+
+	if (s?.proto != o.PROTO) {
+		/* removed: its domains are asked at the usual servers again */
+		if (env.script_type == 'down') names('');
+		return 0;
+	}
+
+	if (env.script_type == 'down') {
+		if (access(`${run}/state`)) log(`${n}: ${s.cortex_role == 'server' ? 'server stopped' : 'disconnected'}`);
+		unlink(`${run}/state`);
+		tell({ action: 0, interface: n, 'link-up': false });
+		if (s.cortex_role == 'server' && access(`${run}/upnp`)) system(`${o.CLI} upnp ${n} off >/dev/null 2>&1 &`);
+
+		return 0;
+	}
+	if (env.script_type != 'route-up') return 0;
+
+	const st = { since: clock(true)[0] };
+
+	if (s.cortex_role == 'server') {
+		tell(o.server_up(n, s));
+		system(`${o.CLI} upnp ${n} on >/dev/null 2>&1 &`);
+	}
+	else {
+		const a = o.announced(env), nets = o.list(s.cortex_vpn_nets), macs = o.list(s.cortex_vpn_macs), z = zones();
+		const m = o.client_up(n, s, a, map(z, (x) => ({ name: x.name, macs, subnets: map(filter(nets, (i) => x.nets[i]), (i) => x.nets[i]) })));
+
+		tell(m);
+		st.ip = a.ip; st.dns = a.dns; st.domains = a.domains; st.all = a.all;
+		st.routes = o.through(s, a);
+		st.gw = env.route_vpn_gateway;
+		st.server = env.trusted_ip ?? env.trusted_ip6;
+		names(o.dns_lines(n, s, a));
+	}
+	writefile(`${run}/state`, sprintf('%J', st));
+	log(`${n}: ${s.cortex_role == 'server' ? 'server started' : 'connected'}`);
+
+	return 0;
+}
+
+/* the router in front: only when this one has no public address itself */
+function upnp(on) {
+	const f = `${o.RUN}/${n}/upnp`, s = c.get_all('network', n), u = connect();
+	let gw = null, me = null;
+
+	for (let i in u?.call('network.interface', 'dump')?.interface ?? [])
+		for (let r in i.route ?? [])
+			if (r.target == '0.0.0.0' && r.mask == 0 && !gw && i['ipv4-address']?.[0] && !r.table) { gw = r.nexthop; me = i['ipv4-address'][0].address; }
+
+	if (on && (s?.cortex_upnp == '0' || !o.is_ip4(gw) || !match(me, /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/))) { unlink(f); return 0; }
+
+	const old = on ? null : json(readfile(f) || '{}');
+	const proto = old?.proto ?? (s.cortex_transport == 'tcp' ? 'tcp' : 'udp'), port = old?.port ?? s.cortex_port;
+
+	if (!gw || !match('' + port, /^[0-9]+$/)) return 0;
+
+	const r = igd.forward(gw, me, proto, +port, on);
+
+	if (on) writefile(f, sprintf('%J', { ...r, proto, port: +port })); else unlink(f);
+
+	return 0;
+}
+
+function schedule() {
+	const t = localtime();
+	const lines = {};
+	let changed = false, cron = false, any = false, keep = false;
+
+	c.load('network');
+	c.foreach('network', 'interface', (s) => {
+		if (!s.cortex_role) return;
+		if (s.proto == o.PROTO) any = true;
+		if (o.kept(s)) keep = true;
+
+		const x = o.times(s), l = wifi_cron(x, `${o.CLI} schedule`);
+
+		for (let k in [ 'off', 'on' ]) if (l[k]) lines[l[k]] = true;
+
+		const off = wifi_off(x, t.wday % 7, t.hour * 60 + t.min), was = s.cortex_vpn_off == '1';
+
+		if (off == was || (off && s.disabled == '1')) return;
+		for (let k in [ 'disabled', 'cortex_vpn_off' ])
+			if (off) c.set('network', s['.name'], k, '1'); else c.delete('network', s['.name'], k);
+		for (let ty in [ 'rule', 'rule6' ])
+			c.foreach('network', ty, (r) => {
+				if (r.cortex_vpn != s['.name']) return;
+				if (off) c.set('network', r['.name'], 'disabled', '1'); else c.delete('network', r['.name'], 'disabled');
+			});
+		log(`${s['.name']}: turned ${off ? 'off' : 'on'} by its schedule`);
+		changed = true;
+	});
+
+	if (n == 'setup') {
+		cron = crontab_update(length(lines) ? join('\n', map(sort(keys(lines)), (l) => `${l} # zentra-vpn-times`)) : null, '# zentra-vpn-times').changed;
+		cron = crontab_update(any ? `17 * * * * ${o.CLI} trim # zentra-vpn-trim` : null, '# zentra-vpn-trim').changed || cron;
+		cron = crontab_update(keep ? `*/2 * * * * ${o.CLI} keep # zentra-vpn-keep` : null, '# zentra-vpn-keep').changed || cron;
+		if (cron) system([ '/etc/init.d/cron', 'restart' ]);
+	}
+	if (changed) {
+		c.commit('network');
+		system([ '/etc/init.d/network', 'reload' ]);
+	}
+
+	return 0;
+}
+
+function drop(path) {
+	if (stat(path)?.type == 'directory') {
+		for (let f in lsdir(path)) drop(`${path}/${f}`);
+		rmdir(path);
+	}
+	else unlink(path);
+}
+
+/* files of a VPN or person without a section, and older files of a client;
+   not those that were saved and wait for Apply Changes */
+function clean() {
+	const known = {}, f = `${o.RUN}/clean`, old_pid = readfile(f);
+
+	/* counted from the newest change: one that still waits is replaced */
+	if (+n) {
+		if (+old_pid > 1 && index(readfile(`/proc/${+old_pid}/cmdline`) ?? '', `${o.CLI}\x00clean`) >= 0) system([ 'kill', `${+old_pid}` ]);
+		mkdir(o.RUN, 0700);
+		writefile(f, readlink('/proc/self'));
+		sleep(+n * 1000);
+		/* a change that is not proven yet may be put back and need them */
+		while (stat(`${router_env(null).flash}/pending`)) sleep(10 * 1000);
+		unlink(f);
+	}
+	for (let s in vpns()) known[s['.name']] = s;
+
+	const late = (p) => time() - (stat(p)?.mtime ?? 0) > o.WAIT;
+	const old = (p) => access(`${p}/used`) || late(p);
+
+	for (let i in lsdir(o.DIR) ?? []) {
+		const d = `${o.DIR}/${i}`;
+
+		if (!known[i]) { if (old(d)) { drop(d); log(`${i}: its files were deleted`); } continue; }
+		mark_used(d);
+
+		const now = o.files_dir(i, known[i].cortex_rev);
+
+		if (now != d) {
+			mark_used(now);
+			for (let f in o.CLIENT_FILES) unlink(`${d}/${f}`);
+		}
+		for (let f in lsdir(d) ?? [])
+			if (o.rev_of(f) && `${d}/${f}` != now && old(`${d}/${f}`)) drop(`${d}/${f}`);
+
+		const people = `${d}/people`, there = {};
+
+		/* <person>.key, .crt and .used: was once allowed in */
+		for (let f in lsdir(people) ?? []) push(there[replace(f, /\.(key|crt|used)$/, '')] ??= [], f);
+		for (let p, files in there) {
+			if (c.get('network', p) == o.people_type(i)) { if (!access(`${people}/${p}.used`)) writefile(`${people}/${p}.used`, ''); continue; }
+			if (access(`${people}/${p}.used`) || !length(filter(files, (f) => !late(`${people}/${f}`))))
+				for (let f in files) unlink(`${people}/${f}`);
+		}
+	}
+	for (let i in lsdir(o.RUN) ?? [])
+		if (!known[i] && i != 'clean') drop(`${o.RUN}/${i}`);
+
+	return 0;
+}
+
+/* a VPN that stopped for good (refused password, unusable file, port in use)
+   gets one new try when that was changed; netifd leaves it down */
+function retry() {
+	const u = connect();
+
+	for (let s in vpns()) {
+		const i = s['.name'], tried = readfile(`${o.RUN}/${i}/tried`);
+		const st = s.disabled == '1' || tried == attempt(s) ? null : u?.call(`network.interface.${i}`, 'status');
+
+		if (st && !st.up && !st.pending && !st.autostart) u.call(`network.interface.${i}`, 'up');
+	}
+
+	return 0;
+}
+
+function trim_logs() {
+	for (let i in lsdir(o.RUN) ?? []) {
+		const f = `${o.RUN}/${i}/log`;
+
+		if ((stat(f)?.size ?? 0) > LOG_MAX) writefile(f, substr(readfile(f), -LOG_MAX / 4));
+	}
+
+	return 0;
+}
+
+function keep_up() {
+	const state = (i) => { try { return json(readfile(`${o.RUN}/${i}/state`)); } catch (e) { return null; } };
+
+	for (let x in o.keep_list(vpns(), state)) system([ 'ping', '-q', '-c', '1', '-W', '3', '-I', x[0], x[1] ]);
+
+	return 0;
+}
+
+if (cmd in [ 'prepare', 'event', 'blocked', 'upnp', 'keys' ] && !o.is_iface(n)) exit(2);
+
+exit(cmd == 'prepare' ? prepare() : cmd == 'event' ? event() : cmd == 'keys' ? keys_of() :
+	cmd == 'blocked' ? (o.reason(readfile(`${o.RUN}/${n}/log`), c.get('network', n, 'cortex_role') == 'server')?.stop ? 0 : 1) :
+	cmd == 'upnp' ? upnp(arg == 'on') : cmd == 'schedule' ? schedule() : cmd == 'clean' ? clean() : cmd == 'retry' ? retry() : cmd == 'trim' ? trim_logs() : cmd == 'keep' ? keep_up() : 2);

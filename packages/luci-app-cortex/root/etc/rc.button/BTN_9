@@ -1,0 +1,19 @@
+#!/bin/sh
+# The Mesh button toggles the front lights.
+[ "$ACTION" = released ] || exit 0
+[ "$(uci -q get cortex-led.main.button)" = 0 ] && exit 0
+
+lit=1 phase=0
+{ read -r lit phase < /tmp/cortex-led.state; } 2>/dev/null
+new=$((1 - lit))
+logger -t cortex-led "Mesh button: lights $([ $new = 1 ] && echo on || echo off)"
+
+if [ "$(uci -q get cortex-led.main.night)" = 1 ]; then
+	# holds until the schedule changes again; 1 = HUP, look again now
+	echo "$new $phase" > /tmp/cortex-led.override
+	ubus call service signal '{"name":"cortex-led","signal":1}'
+else
+	uci set cortex-led.main.on=$new
+	uci commit cortex-led
+	/etc/init.d/cortex-led reload
+fi

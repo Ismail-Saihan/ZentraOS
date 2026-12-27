@@ -1,0 +1,5 @@
+# zentra-system: the System pages. Their router calls and error sentences are in
+# cortex/system.js; the light times in the config file.
+object: *'zentra\.system'	calls of the System pages: cortex/system.js	cortex/system.js	-	const c = rpc.declare({ object: 'zentra.system', method: 'status' });
+['"](/tmp/(firmware\.bin|backup\.tar\.gz))['"]	where an upload goes: zentra.system UPLOAD, cortex/system.js UPLOAD (the page's permission names both)	cortex/system.js,zentra/system.uc,acl.d/zentra-system.json	all	const f = '/tmp/firmware.bin';
+off_at.*23:00	the default light times: /etc/config/cortex-led	etc/config/cortex-led	all	f.input('off_at', _('Lights Off At'), led.off_at || '23:00');

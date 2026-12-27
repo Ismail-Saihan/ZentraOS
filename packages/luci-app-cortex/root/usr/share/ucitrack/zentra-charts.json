@@ -1,0 +1,4 @@
+{
+	"config": "system",
+	"exec": "env /etc/init.d/collectd restart"
+}

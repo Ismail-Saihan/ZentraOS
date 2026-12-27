@@ -1,0 +1,80 @@
+{
+	"admin/settings/cybersecure": {
+		"title": "CyberSecure",
+		"order": 6,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/cybersecure"
+		},
+		"depends": {
+			"acl": [
+				"zentra-sec"
+			]
+		}
+	},
+	"admin/settings/policy/zones": {
+		"title": "Zones",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/zones"
+		},
+		"depends": {
+			"acl": [
+				"zentra-sec"
+			]
+		}
+	},
+	"admin/settings/policy/objects": {
+		"title": "Objects",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/objects"
+		},
+		"depends": {
+			"acl": [
+				"zentra-sec"
+			]
+		}
+	},
+	"admin/settings/policy/table": {
+		"title": "Policy Table",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/policytable"
+		},
+		"depends": {
+			"acl": [
+				"zentra-sec"
+			]
+		}
+	},
+	"admin/settings/policy/forwards": {
+		"title": "Port Forwarding",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/forwards"
+		},
+		"depends": {
+			"acl": [
+				"zentra-sec"
+			]
+		}
+	},
+	"admin/settings/policy/routing": {
+		"title": "Routing Table",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "cortex/set/routing"
+		},
+		"depends": {
+			"acl": [
+				"zentra-sec"
+			]
+		}
+	}
+}

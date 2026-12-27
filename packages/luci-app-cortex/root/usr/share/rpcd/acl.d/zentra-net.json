@@ -1,0 +1,22 @@
+{
+	"zentra-net": {
+		"description": "Grant access to Networks, DHCP & DNS, Ports and the safe apply of settings",
+		"read": {
+			"ubus": {
+				"zentra.net": [ "status", "check" ],
+				"uci": [ "get", "changes" ],
+				"luci-rpc": [ "getDHCPLeases", "getHostHints", "getNetworkDevices" ],
+				"network.interface": [ "dump" ],
+				"network.device": [ "status" ]
+			},
+			"uci": [ "network", "dhcp", "firewall", "wireless", "system", "uhttpd", "cortex", "https-dns-proxy" ]
+		},
+		"write": {
+			"ubus": {
+				"zentra.net": [ "arm", "undo", "dismiss" ],
+				"uci": [ "add", "set", "delete", "order", "revert", "apply" ]
+			},
+			"uci": [ "network", "dhcp", "firewall", "wireless" ]
+		}
+	}
+}

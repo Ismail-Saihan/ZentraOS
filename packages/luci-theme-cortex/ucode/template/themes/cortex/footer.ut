@@ -1,0 +1,15 @@
+{#
+ Cortex theme for LuCI - page footer.
+ The version line lives in the settings navigation and the user menu.
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+		{% if (!blank_page): %}
+			</div>
+		</main>
+		{#- safe apply (package luci-app-cortex) on every page: it confirms a
+		    pending change and tells about one that was put back #}
+		<script>L.require('menu-cortex');L.require('cortex.apply').catch(function(e) { console.warn(e) })</script>
+		{% endif %}
+	</body>
+</html>

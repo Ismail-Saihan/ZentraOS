@@ -1,0 +1,50 @@
+#!/usr/bin/ucode
+// Turns the WiFi off and on by the schedule of Settings > WiFi
+// (/etc/config/cortex, section wifi_schedule). Run by cron at the two times
+// and by /etc/init.d/zentra-wifi-schedule at boot and after a change.
+//   zentra-wifi-schedule          look at the clock and set the radios
+//   zentra-wifi-schedule setup    write the crontab lines first
+// The radios are only stopped, their settings stay as they are. MARK says
+// that this script stopped them, so it never starts a WiFi it did not stop.
+// Licensed to the public under the Apache License 2.0.
+'use strict';
+
+import { access, writefile, unlink } from 'fs';
+import { cursor } from 'uci';
+import { connect } from 'ubus';
+import * as z from 'cortex.zentrawan';
+import { crontab_update } from 'cortex.common';
+
+const MARK = '/var/run/zentra-wifi-off';
+const CMD = '/usr/libexec/zentra-wifi-schedule';
+
+const c = cursor();
+const s = c.get_all('cortex', 'wifi_schedule');
+
+if (ARGV[0] == 'setup') {
+	const l = z.wifi_cron(s, CMD);
+	let changed = false;
+
+	for (let k in [ 'off', 'on' ]) {
+		const tag = `# zentra-wifi-${k}`;
+
+		changed = crontab_update(l[k] ? `${l[k]} ${tag}` : null, tag).changed || changed;
+	}
+
+	if (changed) system([ '/etc/init.d/cron', 'restart' ]);
+}
+
+const t = localtime();
+const off = z.wifi_off(s, t.wday % 7, t.hour * 60 + t.min);
+const marked = !!access(MARK);
+
+if (off || marked) {
+	const u = connect();
+
+	c.load('wireless');
+	c.foreach('wireless', 'wifi-device', (d) => {
+		u.call('network.wireless', off ? 'down' : 'up', { device: d['.name'] });
+	});
+	if (off && !marked) writefile(MARK, '');
+	if (!off) unlink(MARK);
+}

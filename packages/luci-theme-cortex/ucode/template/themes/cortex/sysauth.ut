@@ -1,0 +1,85 @@
+{#
+ Cortex theme for LuCI - sign-in page, a single centred card.
+ Field handling follows luci-theme-bootstrap's sysauth (Apache-2.0).
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{% import { getspnam } from 'luci.core'; %}
+{% const cx = {}; include('header', { blank_page: true, cx_out: cx }) %}
+{% const board = ubus.call('system', 'board') ?? {}; %}
+{# no root password: sign in without asking. Not after a failed attempt, so it cannot loop. #}
+{% const open = !fuser && !auth_message && !length(auth_fields ?? []) && getspnam('root')?.pwdp === ''; %}
+
+<link rel="stylesheet" href="{{ media }}/login.css?v={{ cx.v }}">
+<main class="u-login">
+<section class="u-login-card">
+	{% if (cx.brand): %}
+	<span class="u-login-logo" style="aspect-ratio:{{ cx.brand.r }};--u-logo-src:url('{{ cx.brand.url }}')" role="img" aria-label="ZentraOS"></span>
+	{% else %}
+	<svg class="u-login-mark" viewBox="0 0 32 32" aria-hidden="true"><use href="{{ media }}/logo.svg#mark"/></svg>
+	{% endif %}
+
+	<h1 class="u-login-name">{{ striptags(replace(board.hostname ?? '', /-/g, ' ')) }}</h1>
+	<p class="u-login-sub">{{ _('Sign in to manage your network') }}</p>
+
+	<form method="post" class="u-login-form" id="u-login-form">
+		{% if (http.login_wait): http.status(429, 'Too Many Requests'); http.header('Retry-After', `${http.login_wait}`); %}
+		<div class="alert-message error">{{ sprintf(_('Too many wrong passwords. Wait %d seconds, then try again.'), http.login_wait) }}</div>
+		{% elif (http.login_host): %}
+		<div class="alert-message warning">{{ _('This router has no password yet. Open it by its IP address to sign in and set one.') }}</div>
+		{% elif (auth_message): %}
+		<div class="alert-message{% if (auth_plugin): %} warning{% endif %}">{{ auth_message }}</div>
+		{% elif (fuser): %}
+		<div class="alert-message error">{{ _('Wrong user name or password. Try again.') }}</div>
+		{% endif %}
+
+		<label class="u-field">
+			<span>{{ _('User Name') }}</span>
+			<input name="luci_username" id="luci_username" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" value="{{ entityencode(fuser ?? '', true) }}" required autofocus>
+		</label>
+		<label class="u-field">
+			<span>{{ _('Password') }}</span>
+			<input name="luci_password" id="luci_password" type="password" autocomplete="current-password">
+		</label>
+
+		{% for (let field in (auth_fields ?? [])): %}
+		<label class="u-field">
+			<span>{{ _(field.label ?? field.name) }}</span>
+			<input
+				name="{{ field.name }}"
+				id="{{ field.name }}"
+				type="{{ field.type ?? 'text' }}"
+				{% if (field.placeholder): %}placeholder="{{ field.placeholder }}"{% endif %}
+				{% if (field.inputmode): %}inputmode="{{ field.inputmode }}"{% endif %}
+				{% if (field.pattern): %}pattern="{{ field.pattern }}"{% endif %}
+				{% if (field.maxlength): %}maxlength="{{ field.maxlength }}"{% endif %}
+				{% if (field.autocomplete): %}autocomplete="{{ field.autocomplete }}"{% endif %}
+				{% if (field.required): %}required{% endif %}
+			>
+		</label>
+		{% endfor %}
+		{% if (auth_html): %}
+		<div class="u-field">{{ auth_html }}</div>
+		{% endif %}
+		{% for (let asset in (auth_assets ?? [])): %}
+			{% if (asset.type == 'script'): %}
+			<script src="{{ asset.src }}"></script>
+			{% endif %}
+		{% endfor %}
+
+		<button type="submit" class="btn cbi-button-positive important u-login-btn">{{ _('Sign In') }}</button>
+	</form>
+</section>
+<p class="u-login-foot">{{ cx.os }}</p>
+</main>
+<script>
+/* the offline devices this browser remembers may be from before a reset */
+try { sessionStorage.removeItem('cortex.seen'); } catch (e) {}
+{% if (open): %}
+document.querySelector('.u-login').classList.add('auto');
+document.getElementById('luci_username').value = 'root';
+document.getElementById('u-login-form').submit();
+{% endif %}
+</script>
+
+{% include('footer', { blank_page: true }) %}

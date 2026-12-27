@@ -1,0 +1,50 @@
+{
+	"admin/logs": {
+		"title": "Logs",
+		"order": 60,
+		"action": { "type": "view", "path": "cortex/logs" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/access": {
+		"title": "Access",
+		"order": 20,
+		"action": { "type": "view", "path": "cortex/set/access" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/lights": {
+		"title": "Lights",
+		"order": 30,
+		"action": { "type": "view", "path": "cortex/set/lights" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/backup": {
+		"title": "Backup & Reset",
+		"order": 40,
+		"action": { "type": "view", "path": "cortex/set/backup" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/firmware": {
+		"title": "Firmware",
+		"order": 50,
+		"action": { "type": "view", "path": "cortex/set/firmware" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/schedule": {
+		"title": "Scheduled Tasks",
+		"order": 60,
+		"action": { "type": "view", "path": "cortex/set/schedule" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/services": {
+		"title": "Services",
+		"order": 70,
+		"action": { "type": "view", "path": "cortex/set/services" },
+		"depends": { "acl": [ "zentra-system" ] }
+	},
+	"admin/settings/system/diagnostics": {
+		"title": "Diagnostics",
+		"order": 80,
+		"action": { "type": "view", "path": "cortex/set/diagnostics" },
+		"depends": { "acl": [ "zentra-system" ] }
+	}
+}

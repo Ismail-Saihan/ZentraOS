@@ -1,0 +1,9 @@
+#!/usr/bin/ucode
+// Restarts the Dynamic DNS entries that a confirmed change touched. Run
+// when /etc/config/ddns changes (/usr/share/ucitrack/zentra-ddns.json).
+// Licensed to the public under the Apache License 2.0.
+'use strict';
+
+import { apply } from 'cortex.zentraddns';
+
+apply();

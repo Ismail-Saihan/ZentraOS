@@ -1,0 +1,11 @@
+#!/bin/sh
+# A router that just got its factory defaults still needs the setup wizard:
+# 10_hx21-settings changes the name and Wi-Fi, which Cortex's own check
+# (82_luci-cortex-setup) takes to mean it was already set up.
+[ "$(uci -q get cortex.fresh)" = fresh ] || exit 0
+uci set cortex.setup=setup
+uci set cortex.setup.done=0
+uci -q delete cortex.setup.reason
+uci -q delete cortex.fresh
+uci commit cortex
+exit 0

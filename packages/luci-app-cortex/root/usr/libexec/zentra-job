@@ -1,0 +1,47 @@
+#!/bin/sh
+# Runs one longer command of the System pages in the background, with its
+# output in a file and a time limit. Called by the rpcd plugin
+# zentra-system.uc with an argument list; nothing is parsed by a shell.
+#   zentra-job run ID SECONDS COMMAND [ARGUMENT...]
+#   zentra-job stop ID
+# Files in $D: ID.out (output), ID.pid, ID.rc (exit code, written last).
+D=${ZENTRA_JOBS:-/var/run/zentra-job}
+
+case "$1" in
+run)
+	umask 077
+	mkdir -p "$D" || exit 1
+	shift
+	: > "$D/$1.out" || exit 1
+	setsid "$0" exec "$@" </dev/null >/dev/null 2>&1 &
+	;;
+exec)
+	id=$2 limit=$3 why=''
+	shift 3
+	umask 077
+	echo $$ > "$D/$id.pid"
+	"$@" > "$D/$id.out" 2>&1 &
+	job=$!
+	trap 'why=143; kill $job 2>/dev/null' TERM
+	trap 'why=124; kill $job 2>/dev/null' ALRM
+	(
+		sleep "$limit" &
+		s=$!
+		trap 'kill $s; exit' TERM
+		wait $s
+		kill -ALRM $$
+	) &
+	watch=$!
+	wait $job
+	rc=$?
+	# a signal ends the first wait early
+	[ -z "$why" ] || { wait $job; rc=$why; }
+	kill $watch 2>/dev/null
+	rm -f "${D:?}/${id:?}.pid"
+	echo "$rc" > "$D/$id.rc.new"
+	mv "$D/$id.rc.new" "$D/$id.rc"
+	;;
+stop)
+	{ read -r pid < "$D/$2.pid"; } 2>/dev/null && kill "$pid"
+	;;
+esac

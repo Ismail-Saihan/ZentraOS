@@ -1,0 +1,4 @@
+#!/bin/sh
+# stands in for curl: the last argument's file name, from $SERVER, to -o
+while [ $# -gt 1 ]; do [ "$1" = -o ] && out=$2; shift; done
+cp "$SERVER/${1##*/}" "$out" 2>/dev/null
