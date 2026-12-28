@@ -3,7 +3,12 @@ body.cx-blank{background:#eef0f3;color:#212327;color-scheme:light}
 [data-darkmode="true"] body.cx-blank{background:#0f1012;color:#dee0e3;color-scheme:dark}
 .u-login{flex:1;position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;min-height:100dvh;padding:24px;background:radial-gradient(1200px 600px at 50% -10%,rgba(0,111,255,.10),transparent 70%),linear-gradient(180deg,#f7f8fa,#e9ecf0)}
 [data-darkmode="true"] .u-login{background:radial-gradient(1200px 600px at 50% -10%,rgba(0,111,255,.16),transparent 70%),linear-gradient(180deg,#141519,#0d0e10)}
-.u-login.auto{visibility:hidden}
+.u-login.auto,.u-split:has(>.auto){visibility:hidden}
+.u-split{flex:1;display:flex;width:100%;min-width:0}
+.u-hero{flex:1.25;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:32px;border-right:1px solid #e4e6e9;background:radial-gradient(700px 500px at 50% 45%,rgba(0,111,255,.10),transparent 70%),#fff}
+.u-hero img{width:min(260px,64%);height:auto;filter:drop-shadow(0 10px 14px rgba(16,24,40,.16))}
+.u-hero p{margin:0;color:#808893;font-size:13px}
+[data-darkmode="true"] .u-hero{border-color:#2b2e33;background:radial-gradient(700px 500px at 50% 45%,rgba(0,111,255,.18),transparent 70%),#141519}
 .u-login-card{display:flex;flex-direction:column;width:100%;max-width:400px;padding:40px 32px 32px;border:1px solid #e4e6e9;border-radius:8px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04),0 16px 40px -12px rgba(16,24,40,.14)}
 [data-darkmode="true"] .u-login-card{border-color:#2b2e33;background:#1a1b1e;box-shadow:0 16px 40px -12px rgba(0,0,0,.6)}
 .u-login-brand{display:flex;align-items:center;justify-content:center;gap:12px}.u-login-card .u-login-brand .u-login-mark{width:44px;height:44px;margin:0}.u-login-brand .u-wm{height:26px}
@@ -22,5 +27,5 @@ body.cx-blank .u-login-form .u-login-btn{width:100%;height:36px;margin-top:8px;p
 body.cx-blank .u-login-form .u-login-btn:hover{background:#0060de}
 .u-login .alert-message{margin:0;font-size:13px}
 .u-login-foot{position:absolute;bottom:16px;left:0;right:0;margin:0;color:#808893;font-size:12px;text-align:center}
-@media (max-width:768px){.u-login{padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}body.cx-blank .u-login-form .u-field input{height:44px;font-size:16px;line-height:22px}body.cx-blank .u-login-form .u-login-btn{height:44px;font-size:15px}.u-login-foot{position:static;margin-top:16px}}
+@media (max-width:768px){.u-split{flex-direction:column}.u-hero{flex:none;gap:12px;padding:24px 16px 16px;border:0}.u-hero img{width:170px}.u-split>.u-login{min-height:0;justify-content:flex-start}.u-login{padding:max(12px,env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}body.cx-blank .u-login-form .u-field input{height:44px;font-size:16px;line-height:22px}body.cx-blank .u-login-form .u-login-btn{height:44px;font-size:15px}.u-login-foot{position:static;margin-top:16px}}
 @media (max-width:480px){.u-login-card{padding:32px 20px 24px}}

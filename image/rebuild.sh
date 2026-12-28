@@ -7,7 +7,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$(dirname "$HERE")
 FEED=~/hx21/sdk/feeds/cortex
-PKGS="cortex-common zentra-cert luci-theme-cortex luci-app-cortex cortex-speedtest cortex-latency cortex-clientid cortex-chanai cortex-multiwan"
+PKGS="cortex-common zentra-cert luci-theme-cortex luci-app-cortex cortex-speedtest cortex-latency cortex-clientid cortex-chanai cortex-multiwan zentra-cloud"
 
 # the committed state, not files still being edited
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -28,5 +28,5 @@ for p in $PKGS; do
 	echo "$p built"
 done
 [ -d ~/hx21/out ] && mv ~/hx21/out ~/hx21/out."$(date +%Y%m%d%H%M%S)"
-rm -f ~/hx21/ib/packages/*cortex*.apk ~/hx21/ib/packages/zentra-cert*.apk
+rm -f ~/hx21/ib/packages/*cortex*.apk ~/hx21/ib/packages/zentra-cert*.apk ~/hx21/ib/packages/zentra-cloud*.apk
 bash "$HERE/make-image.sh"

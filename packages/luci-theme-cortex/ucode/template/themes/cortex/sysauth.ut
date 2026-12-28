@@ -1,5 +1,6 @@
 {#
- Cortex theme for LuCI - sign-in page, a single centred card.
+ Cortex theme for LuCI - sign-in page: a centred card, beside a picture of
+ the router on models that have one.
  Field handling follows luci-theme-bootstrap's sysauth (Apache-2.0).
  Licensed to the public under the Apache License 2.0.
 -#}
@@ -11,6 +12,15 @@
 {% const open = !fuser && !auth_message && !length(auth_fields ?? []) && getspnam('root')?.pwdp === ''; %}
 
 <link rel="stylesheet" href="{{ media }}/login.css?v={{ cx.v }}">
+{# only models with a picture of their own get the split page #}
+{% const pic = { 'imou,hx21': 'router-hx21.png' }[board.board_name]; %}
+<div class="u-split">
+{% if (pic): %}
+<div class="u-hero">
+	<img src="{{ media }}/{{ pic }}?v={{ cx.v }}" width="260" height="222" alt="">
+	<p>{{ cx.os }}</p>
+</div>
+{% endif %}
 <main class="u-login">
 <section class="u-login-card">
 	<div class="u-login-brand">
@@ -69,8 +79,11 @@
 		<button type="submit" class="btn cbi-button-positive important u-login-btn">{{ _('Sign In') }}</button>
 	</form>
 </section>
+{% if (!pic): %}
 <p class="u-login-foot">{{ cx.os }}</p>
+{% endif %}
 </main>
+</div>
 <script>
 /* the offline devices this browser remembers may be from before a reset */
 try { sessionStorage.removeItem('cortex.seen'); } catch (e) {}

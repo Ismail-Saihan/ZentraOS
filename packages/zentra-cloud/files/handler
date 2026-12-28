@@ -1,0 +1,256 @@
+#!/usr/bin/ucode -S
+// One request from the cloud on standard input, one reply on standard output.
+// What may be asked is in cloud.uc; this file only does it on the router.
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import { handle, SESSION_STAND_IN, TOKEN_STAND_IN } from 'zentra.cloud';
+import { secretValue, userName } from 'zentra.redact';
+import { DIR as OVPN_DIR } from 'cortex.ovpn';
+
+const RUN = '/var/run/zentra-cloud';
+const DOCROOT = '/www';
+const FILE_MAX = 600 * 1024, REPLY_MAX = 960 * 1024;
+const TYPES = { js: 'application/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', gif: 'image/gif',
+	jpg: 'image/jpeg', ico: 'image/x-icon', woff2: 'font/woff2', json: 'application/json' };
+const BINARY = [ 'png', 'gif', 'jpg', 'ico', 'woff2' ];
+
+const KEY_OPEN = /^<(key|tls-auth|tls-crypt|tls-crypt-v2|secret|pkcs12|auth-user-pass)>/, KEY_CLOSE = /^<\//;
+
+const conn = connect();
+const uci = cursor();
+let session, secrets;
+
+function random() {
+	const f = fs.open('/dev/urandom', 'r'), raw = f.read(16);
+
+	f.close();
+
+	return hexenc(raw);
+}
+
+/* a session of its own that may read and nothing else */
+function create_session() {
+	const sid = conn.call('session', 'create', { timeout: 3600 })?.ubus_rpc_session;
+
+	if (!sid)
+		return null;
+
+	const grant = (scope, objects) => conn.call('session', 'grant', { ubus_rpc_session: sid, scope, objects });
+
+	for (let file in fs.glob('/usr/share/rpcd/acl.d/*.json')) {
+		let groups = null;
+
+		try { groups = json(fs.readfile(file)); }
+		catch (e) { continue; }
+
+		for (let group, spec in groups) {
+			if (!spec?.read)
+				continue;
+
+			grant('access-group', [ [ group, 'read' ] ]);
+
+			for (let scope, list in spec.read) {
+				const objects = [];
+
+				if (type(list) == 'array')
+					for (let name in list)
+						push(objects, [ name, 'read' ]);
+				else
+					for (let name, functions in list)
+						for (let fn in functions)
+							push(objects, [ name, fn ]);
+
+				if (length(objects))
+					grant(scope, objects);
+			}
+		}
+	}
+
+	conn.call('session', 'set', { ubus_rpc_session: sid, values: { username: 'root', token: random() } });
+
+	return sid;
+}
+
+function view_session() {
+	if (session)
+		return session;
+
+	const path = `${RUN}/session`, sid = trim(fs.readfile(path) ?? '');
+
+	/* asking also keeps it alive */
+	if (length(sid) == 32 && conn.call('session', 'get', { ubus_rpc_session: sid })?.values?.token)
+		return session = sid;
+
+	session = create_session();
+	if (session) {
+		fs.mkdir(RUN, 0700);
+
+		const f = fs.open(path, 'w', 0600);
+
+		f?.write(session);
+		f?.close();
+	}
+
+	return session;
+}
+
+/* every secret the router has stored, to be masked wherever it shows up */
+function stored_secrets() {
+	if (secrets)
+		return secrets;
+
+	const found = {};
+	const add = (v) => { v = trim(v ?? ''); if (length(v) >= 6) found[v] = true; };
+
+	/* accounts of the system and everyday words are no one's secret */
+	const users = {}, plain = { root: true, admin: true, user: true, guest: true, anonymous: true, owner: true };
+
+	for (let line in split(fs.readfile('/etc/passwd') ?? '', '\n'))
+		plain[split(line, ':')[0]] = true;
+
+	const who = (v) => { v = trim(v ?? ''); if (length(v) >= 3 && !(v in plain)) users[v] = true; };
+
+	for (let config in fs.lsdir('/etc/config') ?? []) {
+		uci.load(config);
+		uci.foreach(config, null, (s) => {
+			for (let k, v in s)
+				for (let e in (type(v) == 'array' ? v : [ v ])) {
+					if (secretValue(k, e))
+						found[e] = true;
+					if (userName(k) && type(e) == 'string')
+						who(e);
+				}
+		});
+	}
+
+	/* a VPN's files, and those of a change not yet confirmed */
+	const vpn = (name) => [ ...fs.glob(`${OVPN_DIR}/*/${name}`), ...fs.glob(`${OVPN_DIR}/*/rev-*/${name}`) ];
+
+	for (let f in vpn('auth')) {
+		const lines = split(fs.readfile(f) ?? '', '\n');
+
+		who(lines[0]);
+		add(lines[1]);
+	}
+	for (let f in vpn('askpass'))
+		add(fs.readfile(f));
+	/* the lines of private keys written into VPN profiles */
+	for (let f in [ ...vpn('*.ovpn'), ...fs.glob('/etc/openvpn/*.ovpn') ]) {
+		let inside = false;
+
+		for (let line in split(fs.readfile(f) ?? '', '\n')) {
+			if (match(line, KEY_OPEN))
+				inside = true;
+			else if (match(line, KEY_CLOSE))
+				inside = false;
+			else if (inside && substr(line, 0, 1) != '-' && substr(line, 0, 1) != '#')
+				add(line);
+		}
+	}
+
+	add(fs.readfile('/etc/zentra-cloud.key'));
+	add(session);
+
+	/* the longest first, so a secret holding another is masked whole */
+	secrets = sort(keys(found), (a, b) => length(b) - length(a));
+	for (let name in sort(keys(users), (a, b) => length(b) - length(a)))
+		push(secrets, { name });
+
+	return secrets;
+}
+
+/* the page as the router's web server would make it, for the view session */
+function page(path) {
+	const sid = view_session();
+
+	if (!sid)
+		return null;
+
+	/* path: only letters, "/", "_" and "-" (cloud.uc) */
+	const info = substr(path, length('/cgi-bin/luci'));
+	const p = fs.popen(`env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin GATEWAY_INTERFACE=CGI/1.1 SERVER_PROTOCOL=HTTP/1.1 ` +
+		`REQUEST_METHOD=GET SCRIPT_NAME=/cgi-bin/luci PATH_INFO='${info}' REQUEST_URI='${path}' QUERY_STRING= ` +
+		`DOCUMENT_ROOT=${DOCROOT} HTTP_HOST=router REMOTE_ADDR=127.0.0.1 HTTP_COOKIE=sysauth_http=${sid} ` +
+		`${DOCROOT}/cgi-bin/luci </dev/null`, 'r');
+	const raw = p?.read('all');
+
+	p?.close();
+
+	const end = raw == null ? -1 : index(raw, '\r\n\r\n');
+
+	if (end < 0)
+		return null;
+
+	const head = substr(raw, 0, end);
+	let body = substr(raw, end + 4);
+	const token = conn.call('session', 'get', { ubus_rpc_session: sid })?.values?.token;
+
+	/* neither the session nor its token leaves the router */
+	body = replace(body, sid, SESSION_STAND_IN);
+	if (token)
+		body = replace(body, token, TOKEN_STAND_IN);
+
+	return {
+		status: +(match(head, /Status: ([0-9]+)/)?.[1] ?? 200),
+		type: match(head, /Content-Type: ([^\r\n]+)/i)?.[1] ?? 'text/html; charset=UTF-8',
+		body
+	};
+}
+
+function file(path) {
+	const full = fs.realpath(DOCROOT + path);
+
+	if (!full || index(full, `${DOCROOT}/luci-static/`) != 0 || fs.stat(full)?.type != 'file' || fs.stat(full).size > FILE_MAX)
+		return null;
+
+	const ext = lc(match(full, /[^.]+$/)?.[0] ?? ''), data = fs.readfile(full);
+
+	if (data == null || !(ext in TYPES))
+		return null;
+
+	return ext in BINARY
+		? { status: 200, type: TYPES[ext], body: b64enc(data), b64: true }
+		: { status: 200, type: TYPES[ext], body: data };
+}
+
+function live() {
+	const s = conn.call('cortex.live', 'sample', {});
+	let c = null;
+
+	try { c = json(fs.readfile('/var/run/cortex-usage')).clients; }
+	catch (e) {}
+
+	return { t: s?.t, d: s?.d, c };
+}
+
+const io = {
+	mode: () => uci.get('zentra-cloud', 'main', 'mode') ?? 'off',
+	access: (scope, object, fn) => !!view_session() && conn.call('session', 'access',
+		{ ubus_rpc_session: session, scope, object, 'function': fn })?.access === true,
+	call: (object, method, args) => {
+		if (!view_session())
+			return { code: 6 };
+
+		conn.error();
+
+		const data = conn.call(object, method, { ...args, ubus_rpc_session: session });
+
+		return { code: conn.error(true) ?? 0, data };
+	},
+	secrets: stored_secrets,
+	page, file, live
+};
+
+const reply = handle(fs.stdin.read('all'), io);
+
+if (reply) {
+	let out = sprintf('%J', reply);
+
+	if (length(out) > REPLY_MAX)
+		out = sprintf('%J', { id: reply.id, status: 502 });
+
+	print(out);
+}

@@ -12,12 +12,13 @@ for f in sbin/netifd sbin/rpcd usr/sbin/uhttpd usr/sbin/dnsmasq sbin/fw4 usr/sbi
 	www/index.html usr/share/rpcd/ucode/zentra-update.uc usr/share/rpcd/acl.d/zentra-update.json \
 	usr/share/ucode/zentra/update.uc usr/share/ucode/zentra/system.uc usr/share/ucode/cortex/safeapply.uc \
 	usr/libexec/zentra-update usr/libexec/zentra-system usr/libexec/zentra-job usr/libexec/validate_firmware_image \
+	usr/sbin/zentra-cloud-link usr/libexec/zentra-cloud-rpc etc/config/zentra-cloud \
 	usr/bin/curl usr/bin/usign usr/bin/fwtool etc/ssl/certs/ca-certificates.crt \
 	sbin/sysupgrade lib/upgrade/platform.sh usr/sbin/fitblk usr/sbin/ubiupdatevol usr/share/zentra/update.pub \
 	www/luci-static/resources/cortex/update.js www/luci-static/resources/view/cortex/dashboard.js; do
 	[ -e "$R/$f" ] || [ -L "$R/$f" ] || no "missing: $f"
 done
-for s in network dnsmasq firewall dropbear rpcd uhttpd cron zentra-update; do
+for s in network dnsmasq firewall dropbear rpcd uhttpd cron zentra-update zentra-cloud; do
 	ls "$R"/etc/rc.d/S??"$s" >/dev/null 2>&1 || no "not started at boot: $s"
 done
 for f in "$R"/etc/init.d/* "$R"/usr/libexec/zentra-* "$R"/sbin/sysupgrade; do

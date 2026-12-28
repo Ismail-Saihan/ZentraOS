@@ -9,3 +9,4 @@
 | IEEE OUI registry (vendor names) | `packages/cortex-clientid/data/oui.tsv` | public registry of the IEEE |
 | Block lists by [hagezi](https://github.com/hagezi/dns-blocklists) and [StevenBlack](https://github.com/StevenBlack/hosts) | not included; downloaded by the router when the content filter is used | their own licenses (GPL-3.0 and MIT) |
 | OpenWrt, Linux and the packages of the image | release images | their own licenses |
+| Router picture on the sign-in page (`router-hx21.png`), drawn from an Imou product picture | theme | © IMOU, all rights reserved; not covered by this project's licenses |

@@ -3,6 +3,12 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
+## 2.6 - 2026-12-28
+
+### New
+- The sign-in page shows a picture of the router beside the sign-in box.
+- ZentraOS Cloud connector: lets the owner look at the router from a cloud portal, view only. It is off unless turned on.
+
 ## 2.5 - 2026-12-28
 
 ### New

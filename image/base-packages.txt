@@ -88,6 +88,7 @@ cortex-multiwan
 cortex-speedtest
 kmod-cortex-speedtest
 zentra-cert              # certificates of the OpenVPN server and its people
+zentra-cloud             # connector to ZentraOS Cloud, off unless the owner turns it on
 
 # --- services behind the pages ---
 adblock-fast             # content filter
