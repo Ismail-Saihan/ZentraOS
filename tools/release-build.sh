@@ -55,9 +55,11 @@ bash tools/check-image.sh "$(ls -d /root/hx21/ib/build_dir/target-*/root-mediate
 # the routers out there have the previous release: its key and its reader of
 # the version file must accept this one, or they can never be updated again
 if [ -n "$PREV" ]; then
-	P=$(mktemp -d); mkdir -p "$P/zentra"
+	P=$(mktemp -d)
 	git show "v$PREV:packages/luci-app-cortex/root/usr/share/zentra/update.pub" > "$P/update.pub"
-	git show "v$PREV:packages/luci-app-cortex/root/usr/share/ucode/zentra/update.uc" > "$P/zentra/update.uc"
+	# its reader with every module it imports, as that release had them
+	git archive "v$PREV" packages/luci-app-cortex/root/usr/share/ucode packages/cortex-common/files/lib/cortex | tar xf - -C "$P"
+	cp -r "$P"/packages/luci-app-cortex/root/usr/share/ucode/. "$P"/packages/cortex-common/files/lib/. "$P/"
 	$USIGN -V -q -m "$OUT/version.json" -p "$P/update.pub" -x "$OUT/version.json.sig" ||
 		{ echo "routers on $PREV would refuse the signature: nothing released"; exit 1; }
 	LD_LIBRARY_PATH=/root/hx21/host/lib /root/hx21/host/bin/ucode -S -L /root/hx21/host/lib/ucode/'*.so' -L "$P" -e '
