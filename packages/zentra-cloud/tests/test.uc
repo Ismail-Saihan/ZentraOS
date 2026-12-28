@@ -47,6 +47,13 @@ eq('bad argument', rpc('iwinfo', 'info', { device: '$(reboot)' }).result, [ 6 ])
 eq('unlisted config', rpc('uci', 'get', { config: 'rpcd' }).result, [ 6 ]);
 eq('cloud config', rpc('uci', 'get', { config: 'zentra-cloud' }).result, [ 6 ]);
 eq('nothing staged', rpc('uci', 'changes').result, [ 0, { changes: {} } ]);
+/* the claim code and the key are behind these: not for the cloud */
+eq('cloud card', rpc('zentra.cloud', 'status').result, [ 6 ]);
+eq('cloud key', rpc('zentra.cloud', 'own_key').error, viewonly);
+eq('cloud shared key', rpc('zentra.cloud', 'shared_key').error, viewonly);
+for (let f in [ 'key', 'key.shared', 'id', 'adopted' ])
+	eq(`read the cloud ${f}`, rpc('file', 'read', { path: `/etc/zentra-cloud.${f}` }).result, [ 6 ]);
+eq('read the claim code', rpc('file', 'read', { path: '/var/run/zentra-cloud/claim' }).result, [ 6 ]);
 eq('list', json(run({ op: 'rpc', batch: [ { jsonrpc: '2.0', id: 'init', method: 'list' } ] }).body)[0].result, {});
 eq('refused calls were not made', made, []);
 

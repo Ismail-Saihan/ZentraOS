@@ -12,7 +12,8 @@ H=/usr/libexec/zentra-cloud-rpc
 	uci -q show | grep -E "\.(key|key[1-4]|password|psk|sae_password|private_key|preshared_key|secret|auth_secret|token|[a-z_]*_token)=" |
 		sed "s/^[^=]*=//; s/^'//; s/'$//"
 	for f in /etc/openvpn/zentra/*/auth; do [ -f "$f" ] && sed -n 2p "$f"; done
-	cat /etc/openvpn/zentra/*/askpass /etc/zentra-cloud.key 2>/dev/null
+	cat /etc/openvpn/zentra/*/askpass /etc/zentra-cloud.key /etc/zentra-cloud.key.shared 2>/dev/null
+	cut -d' ' -f1 /var/run/zentra-cloud/claim 2>/dev/null
 	sed -n 's/^root:\([^:]*\):.*/\1/p' /etc/shadow
 } | awk 'length($0) >= 6 && substr($0,1,1) != "/" && substr($0,1,3) != "$p$"' | sort -u > "$d/secrets"
 
@@ -42,6 +43,12 @@ rpc iwinfo assoclist '{"device":"phy0-ap0"}'
 rpc luci.adblock-fast getInitStatus '{"name":"adblock-fast"}'
 rpc service list '{"name":"https-dns-proxy"}'
 rpc service list '{}'
+# the cloud's own setting, key and claim code: never answered
+for c in 'zentra.cloud status {}' 'uci get {"config":"zentra-cloud"}' 'file read {"path":"/var/run/zentra-cloud/claim"}'; do
+	set -- $c
+	rpc "$1" "$2" "$3"
+	grep -q 'result[^0-9]*\[ 6 \]' "$d/a$n" || echo "NOT REFUSED: $1 $2"
+done
 rpc file read '{"path":"/proc/stat"}'
 rpc file exec '{"command":"/sbin/logread"}'
 rpc file exec '{"command":"/bin/dmesg","params":["-r"]}'

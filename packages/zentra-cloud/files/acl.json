@@ -1,0 +1,19 @@
+{
+	"zentra-cloud": {
+		"description": "ZentraOS Cloud, under Settings > System",
+		"read": {
+			"ubus": {
+				"uci": [ "get", "changes" ],
+				"zentra.cloud": [ "status" ]
+			},
+			"uci": [ "zentra-cloud" ]
+		},
+		"write": {
+			"ubus": {
+				"uci": [ "add", "set" ],
+				"zentra.cloud": [ "own_key", "shared_key" ]
+			},
+			"uci": [ "zentra-cloud" ]
+		}
+	}
+}

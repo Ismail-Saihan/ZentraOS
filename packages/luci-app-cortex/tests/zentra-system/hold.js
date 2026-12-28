@@ -70,6 +70,19 @@ function open(w, file, extra) {
 	eq(w.uci.get('dropbear', 'ssh', 'PasswordAuth'), 'on', 'and on again');
 	eq(w.asked, [], 'nothing was applied');
 
+	/* ZentraOS Cloud: the switch and the server are staged; the state is the router's */
+	const zc = world({ 'zentra-cloud': [ { '.name': 'main', '.type': 'cloud', mode: 'off', host: '' } ], dropbear: [], uhttpd: [], luci: [], network: [], firewall: [] });
+	Object.assign(zc.set.info('').constructor.prototype, { toggleAttribute() {}, closest: () => null });
+	const answer_of = { modes: [ 'off', 'view' ], host: '', state: 'off', shared: false, adopted: false };
+	const card = open(zc, 'access', { document: { getElementById: () => null }, rpc: { declare: () => () => Promise.resolve(answer_of) } });
+	card.p.keys = []; card.p.status = {};
+	card.p.cloudNow = { s: answer_of };
+	card.p.draw();
+	eq(card.form.values().mode, 'off', 'cloud is off');
+	await card.save({ mode: 'view', host: 'cloud.example.net' }).catch((e) => { if (!/declare|status/.test(e.message)) throw e; });
+	eq([ zc.uci.get('zentra-cloud', 'main', 'mode'), zc.uci.get('zentra-cloud', 'main', 'host') ], [ 'view', 'cloud.example.net' ], 'cloud staged');
+	eq(zc.asked, [], 'and not applied');
+
 	/* Internet Latency: the editor shows staged targets, live data only for those in use */
 	const live = { targets: [ { id: 'one', name: 'One', host: 'one.example.com', icon: { state: 'none' } } ], defaults: [] };
 	const lw = world({ 'cortex-latency': [ { '.name': 'settings', '.type': 'settings', interval: '30' }, { '.name': 'one', '.type': 'target', name: 'One', host: 'one.example.com' },

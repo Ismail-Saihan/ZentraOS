@@ -3,6 +3,16 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
+## 2.7 - 2026-12-29
+
+### New
+- Settings > System > Access has a ZentraOS Cloud card: turn viewing from the cloud on or off, set the server address and see whether the router is connected. It is off unless you turn it on.
+- A router that is not yet on an account shows a code there. Enter it on the cloud portal to add the router to your account. The code changes every 30 minutes.
+- Each router makes its own key. A router already set up with a shared key keeps working as before, and on a server with accounts the card can give it a key of its own. The shared key is kept until the router is added to an account, so you can go back to it.
+
+### Security
+- The cloud view cannot see the claim code or the router's key, and cannot change the cloud setting.
+
 ## 2.6 - 2026-12-28
 
 ### New

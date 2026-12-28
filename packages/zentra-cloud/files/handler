@@ -1,6 +1,8 @@
 #!/usr/bin/ucode -S
 // One request from the cloud on standard input, one reply on standard output.
 // What may be asked is in cloud.uc; this file only does it on the router.
+// The link also calls it to connect ("hello") and to note "up", and how an
+// attempt or a connection ended: "down", "refused" or "busy".
 'use strict';
 
 import * as fs from 'fs';
@@ -8,6 +10,7 @@ import { connect } from 'ubus';
 import { cursor } from 'uci';
 import { handle, SESSION_STAND_IN, TOKEN_STAND_IN } from 'zentra.cloud';
 import { secretValue, userName } from 'zentra.redact';
+import * as identity from 'zentra.identity';
 import { DIR as OVPN_DIR } from 'cortex.ovpn';
 
 const RUN = '/var/run/zentra-cloud';
@@ -22,14 +25,6 @@ const KEY_OPEN = /^<(key|tls-auth|tls-crypt|tls-crypt-v2|secret|pkcs12|auth-user
 const conn = connect();
 const uci = cursor();
 let session, secrets;
-
-function random() {
-	const f = fs.open('/dev/urandom', 'r'), raw = f.read(16);
-
-	f.close();
-
-	return hexenc(raw);
-}
 
 /* a session of its own that may read and nothing else */
 function create_session() {
@@ -47,7 +42,7 @@ function create_session() {
 		catch (e) { continue; }
 
 		for (let group, spec in groups) {
-			if (!spec?.read)
+			if (!spec?.read || group == identity.ACL)
 				continue;
 
 			grant('access-group', [ [ group, 'read' ] ]);
@@ -69,7 +64,7 @@ function create_session() {
 		}
 	}
 
-	conn.call('session', 'set', { ubus_rpc_session: sid, values: { username: 'root', token: random() } });
+	conn.call('session', 'set', { ubus_rpc_session: sid, values: { username: 'root', token: identity.random(16) } });
 
 	return sid;
 }
@@ -151,7 +146,9 @@ function stored_secrets() {
 		}
 	}
 
-	add(fs.readfile('/etc/zentra-cloud.key'));
+	add(fs.readfile(identity.paths(identity.system()).key));
+	add(fs.readfile(identity.paths(identity.system()).shared));
+	add(identity.claim(identity.system())?.code);
 	add(session);
 
 	/* the longest first, so a secret holding another is masked whole */
@@ -244,7 +241,37 @@ const io = {
 	page, file, live
 };
 
-const reply = handle(fs.stdin.read('all'), io);
+const router = identity.system();
+
+switch (ARGV[0]) {
+case 'hello':
+	const greeting = identity.hello(router);
+
+	if (!greeting)
+		exit(1);
+	printf('deadline: %d\n', greeting.deadline);
+	for (let h in greeting.headers)
+		printf('%s: %s\n', h[0], h[1]);
+	exit(0);
+
+case 'up':
+	identity.up(router);
+	exit(0);
+
+case 'down':
+case 'refused':
+case 'busy':
+	identity.down(router, ARGV[0]);
+	exit(0);
+}
+
+const message = fs.stdin.read('all');
+const told = identity.told(router, message);
+
+if (told != null)
+	exit(told);
+
+const reply = handle(message, io);
 
 if (reply) {
 	let out = sprintf('%J', reply);
