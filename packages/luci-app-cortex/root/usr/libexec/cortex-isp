@@ -64,7 +64,7 @@ let body = null, d = null;
 
 /* right after the internet changed its way out, names may not resolve yet:
    a few tries, well within isp.RUNNING, before an error is kept */
-for (let i = 0; cmd && i < 3 && !(+(d?.asn ?? 0) > 0); i++) {
+for (let i = 0; cmd && i < 3 && !d?.asn; i++) {
 	if (i)
 		sleep(5000);
 
