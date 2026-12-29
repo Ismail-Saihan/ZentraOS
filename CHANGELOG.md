@@ -3,7 +3,7 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
-## 2.8 - 2026-12-29
+## 2.8 - 2026-12-30
 
 ### New
 - Zentra Lifeline: backup internet from your phone's hotspot or another WiFi. Press Lifeline on the Dashboard, turn it on and add a network. When the internet is down and a saved network is in range, the router joins it, and switches back when the main connection has been steady for a minute.
