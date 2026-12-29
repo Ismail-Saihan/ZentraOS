@@ -14,7 +14,7 @@
  * (its switching rules: zentra.lifeline). The card is a window in the middle:
  * what it is doing now, the saved networks, and adding one in two steps
  * (choose it, type its password). Settings are uci zentra-lifeline and come
- * into use when applied, here or under Unsaved Changes; Connect and
+ * into use from Unsaved Changes, which the card opens; Connect and
  * Disconnect act at once. Licensed to the public under the Apache License 2.0.
  */
 
@@ -176,7 +176,7 @@ return baseclass.extend({
 			E('div', { 'class': `u-ll-state ${tone}` }, [ E('i'), E('div', {}, [ E('strong', {}, [ title ]), E('span', {}, [ text ]) ]) ]),
 			waiting ? E('div', { 'class': 'u-ll-apply' }, [
 				E('span', {}, [ others ? _('Saved, not in use yet. Applying also applies your other unsaved changes.') : _('Saved, not in use yet.') ]),
-				button(_('Apply now'), 'cbi-button-positive important', () => { ui.hideModal(); ui.changes.init().then(() => ui.changes.apply()); })
+				button(_('Review and apply'), 'cbi-button-positive important', () => { ui.hideModal(); ui.changes.init().then(() => ui.changes.displayChanges()); })
 			]) : '',
 			saved.length ? E('label', { 'class': 'u-ll-switch' }, [ E('span', {}, [ _('Switch automatically when the internet is down') ]), toggle ]) : '',
 			saved.length ? E('ul', { 'class': 'u-ll-list' }, [ ...rows ]) : E('p', { 'class': 'u-muted' }, [ _('Add your phone\'s hotspot or another WiFi. The router uses it when your internet is down.') ]),
