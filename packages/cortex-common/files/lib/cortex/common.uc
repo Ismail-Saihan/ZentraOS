@@ -173,3 +173,22 @@ export function crontab_update(line, tag, path, install, lockdir) {
 export const PUBLIC_RESOLVERS = [ '8.8.8.8', '8.8.4.4', '1.1.1.1', '1.0.0.1', '9.9.9.9', '149.112.112.112',
 	'208.67.222.222', '208.67.220.220' ];
 export const PROBE_TARGETS = [ '1.1.1.1', '8.8.8.8' ];
+
+/* drops the connections of these IPv4 addresses (the kernel's conntrack flush,
+ * OpenWrt patch 600-netfilter_conntrack_flush): they are re-made through
+ * whatever carries traffic now. One write without a newline: the kernel treats
+ * each write() on its own, and one with no address in it (a lone newline, which
+ * busybox printf sends separately) flushes EVERY connection. */
+export function flush_conntrack(addrs) {
+	for (let a in addrs) {
+		if (type(a) != 'string' || !match(a, /^([0-9]{1,3}\.){3}[0-9]{1,3}$/))
+			continue;
+
+		const f = fs.open('/proc/net/nf_conntrack', 'w');
+
+		if (!f)
+			return;
+		f.write(a);
+		f.close();
+	}
+}

@@ -13,6 +13,7 @@
 'require cortex.chanai as chanai';
 'require cortex.radio as radio';
 'require cortex.nlbw as nlbw';
+'require cortex.lifeline as lifeline';
 
 /*
  * Cortex dashboard (UniFi Network 11.1 layout): the console column (this
@@ -189,6 +190,7 @@ return view.extend({
 		data.poll(() => this.sysRefresh(), 3);
 		this.ispEl = E('span', {}, [ '' ]);
 		this.console = E('div', { 'class': 'u-dcol' });
+		this.lifeline = lifeline.widget();
 
 		/* a speed test borrows the throughput row and its sparkline */
 		this.speed = speedtest.widget({ onMode: (on) => this.testMode(on), onLive: (st) => { this.testSt = st; } });
@@ -949,6 +951,7 @@ return view.extend({
 					this.testing ? [ _('Speed Test'), this.speed.values ] :
 						[ _('Throughput'), E('span', { 'data-tip': this.dev ? _('Live, from the hardware counters of %s (%s)').format(this.dev.devs ? this.dev.devs.join(' + ') : this.dev.name, this.dev.label) : null }, [ this.liveEl ]) ]
 				])),
+				this.lifeline.node,
 				this.dev || this.testing ? this.sparkEl : '',
 				this.testing ? this.speed.info : '',
 				this.latency.bar,

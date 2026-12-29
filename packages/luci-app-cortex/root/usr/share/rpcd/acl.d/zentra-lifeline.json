@@ -1,0 +1,19 @@
+{
+	"zentra-lifeline": {
+		"description": "Zentra Lifeline, backup internet from the Dashboard",
+		"read": {
+			"ubus": {
+				"uci": [ "get", "changes" ],
+				"zentra.lifeline": [ "status" ]
+			},
+			"uci": [ "zentra-lifeline" ]
+		},
+		"write": {
+			"ubus": {
+				"uci": [ "add", "set", "delete", "order", "revert" ],
+				"zentra.lifeline": [ "scan", "connect", "disconnect" ]
+			},
+			"uci": [ "zentra-lifeline" ]
+		}
+	}
+}

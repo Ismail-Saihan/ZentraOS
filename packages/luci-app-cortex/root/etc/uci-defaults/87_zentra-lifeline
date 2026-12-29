@@ -1,0 +1,27 @@
+#!/bin/sh
+# Zentra Lifeline's network and firewall zone. Both stay idle until a saved
+# network is joined.
+[ -f /etc/config/network ] && [ -f /etc/config/firewall ] || exit 0
+
+uci -q get network.lifeline >/dev/null || {
+	uci set network.lifeline=interface
+	uci set network.lifeline.proto=dhcp
+	uci set network.lifeline.metric=200
+	uci commit network
+}
+
+uci -q get firewall.zll_zone >/dev/null || {
+	uci set firewall.zll_zone=zone
+	uci set firewall.zll_zone.name=lifeline
+	uci add_list firewall.zll_zone.network=lifeline
+	uci set firewall.zll_zone.input=REJECT
+	uci set firewall.zll_zone.output=ACCEPT
+	uci set firewall.zll_zone.forward=REJECT
+	uci set firewall.zll_zone.masq=1
+	uci set firewall.zll_zone.mtu_fix=1
+	uci set firewall.zll_fwd_lan=forwarding
+	uci set firewall.zll_fwd_lan.src=lan
+	uci set firewall.zll_fwd_lan.dest=lifeline
+	uci commit firewall
+}
+exit 0

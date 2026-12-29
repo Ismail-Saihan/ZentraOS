@@ -1,0 +1,2 @@
+config lifeline 'main'
+	option enabled '0'

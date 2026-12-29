@@ -42,7 +42,7 @@ const AREA = {
 	'adblock-fast': _('Content filter'), 'https-dns-proxy': _('Encrypted DNS'), 'cortex-led': _('Lights'), 'cortex-limit': _('Speed limits'),
 	'cortex-multiwan': _('WAN mode'), luci: _('Appearance'), cortex: _('Device names and general options'), 'cortex-tasks': _('Scheduled tasks'),
 	'cortex-latency': _('Latency checks'), 'cortex-chanai': _('Channel AI'), 'cortex-speedtest': _('Speed test'), nlbwmon: _('Traffic accounting'),
-	'zentra-cloud': _('ZentraOS Cloud')
+	'zentra-cloud': _('ZentraOS Cloud'), 'zentra-lifeline': _('Lifeline')
 };
 
 const sleep = (ms) => new Promise((r) => window.setTimeout(r, ms));

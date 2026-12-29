@@ -24,6 +24,7 @@ import * as uloop from 'uloop';
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 import * as mw from 'cortex.multiwan';
+import * as common from 'cortex.common';
 
 const RUN = mw.RUN_DIR;
 const CMD = ARGV[0] ?? 'once';
@@ -173,26 +174,6 @@ function apply(decision, members) {
 	return true;
 }
 
-/* drops the connections of a WAN address (the kernel's conntrack flush,
- * OpenWrt patch 600-netfilter_conntrack_flush): they are re-made through
- * the WAN that carries traffic now. One write without a newline: the
- * kernel treats each write() on its own, and one with no address in it
- * (a lone newline, which busybox printf sends separately) flushes EVERY
- * connection. */
-function flush_conntrack(addrs) {
-	for (let a in addrs) {
-		if (!mw.valid_target(a))
-			continue;
-
-		const f = fs.open('/proc/net/nf_conntrack', 'w');
-
-		if (!f)
-			return;
-		f.write(a);
-		f.close();
-	}
-}
-
 /* ---- one round ---- */
 
 let health = {};
@@ -244,7 +225,7 @@ function round_once() {
 	if (!DRY && cfg.mode != 'off' && length(carried) && sprintf('%J', now) != sprintf('%J', carried)) {
 		const gone = mw.flush_addresses(carried, now, addrs);
 
-		flush_conntrack(gone);
+		common.flush_conntrack(gone);
 		log(`traffic moved: ${join(', ', carried)} -> ${join(', ', now) || 'none'}` +
 			(length(gone) ? ` (connections through ${join(', ', gone)} restarted)` : ''));
 	}
@@ -254,7 +235,7 @@ function round_once() {
 		const fresh = mw.flush_addresses(decision.idle, idle_prev ?? [], addrs);
 
 		if (length(fresh)) {
-			flush_conntrack(fresh);
+			common.flush_conntrack(fresh);
 			log(`connections through ${join(', ', fresh)} restarted (WAN not used)`);
 		}
 		carried = now;

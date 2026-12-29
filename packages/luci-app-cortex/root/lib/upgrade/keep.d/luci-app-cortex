@@ -14,3 +14,6 @@
 /etc/cortex-tasks.done
 # online updates: whether to check, and the version not to offer
 /etc/config/zentra-update
+# Zentra Lifeline: the saved networks and the data used
+/etc/config/zentra-lifeline
+/etc/zentra/lifeline-usage.json
