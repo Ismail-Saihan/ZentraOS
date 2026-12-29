@@ -216,6 +216,23 @@ const granted = (io, object, method) => io.access('ubus', object, method, true);
 const no = () => ({ error: { code: -32000, message: REFUSED } });
 const reply = (r) => r.code != 0 ? { result: [ r.code ] } : { result: r.data == null ? [ 0 ] : [ 0, r.data ] };
 
+/* A change staged by one sign-in of the portal is not for the next one: a
+   managing request that stages, lists or applies changes drops what another
+   sign-in left. m.by is the relay's mark for the sign-in */
+export function claim(m, io) {
+	const staging = (x) => x?.params?.[1] == 'uci' && x.params[2] in [ 'add', 'set', 'delete', 'changes' ];
+
+	if (m.op != 'apply' && !(m.op == 'rpc' && length(filter(type(m.batch) == 'array' ? m.batch : [ m.batch ], staging))))
+		return;
+
+	const by = type(m.by) == 'string' ? m.by : '';
+
+	if (io.stager() === by)
+		return;
+	io.discard();
+	io.stager(by);
+};
+
 /* a call of a managed page that changes something, or asks what waits ->
    { result } or { error }; null for any other call */
 export function call(object, method, given, io) {

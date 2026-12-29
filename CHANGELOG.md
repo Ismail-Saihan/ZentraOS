@@ -9,6 +9,11 @@ update. Keep the headings New, Fixed and Security.
 - ZentraOS Cloud has a Manage choice under Settings > System > Access. From the cloud you can then change the name, password and on/off of the WiFi networks your router broadcasts, set speed limits for devices and restart the router. Everything else stays view only. It is off unless you choose it, and the cloud account needs two-step sign-in.
 - A change made from the cloud is kept only when the router connects to the cloud again after it. Otherwise the settings from before come back by themselves.
 
+## 2.8.1 - 2026-12-30
+
+### Fixed
+- Lifeline: after the backup WiFi drops for a moment, the internet goes through it again. Before, the router could stay offline while showing it as connected.
+
 ## 2.8 - 2026-12-30
 
 ### New

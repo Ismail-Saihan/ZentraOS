@@ -20,6 +20,8 @@ const RUN = '/var/run/zentra-cloud';
 /* the two sessions, and the safe apply armed from the cloud */
 const SESSION = { view: `${RUN}/session`, manage: `${RUN}/manage` };
 const ARMED = `${RUN}/armed`;
+/* the portal sign-in whose changes the managing session holds */
+const STAGER = `${RUN}/staged-by`;
 const DOCROOT = '/www';
 const FILE_MAX = 600 * 1024, REPLY_MAX = 960 * 1024;
 const TYPES = { js: 'application/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', gif: 'image/gif',
@@ -288,6 +290,7 @@ const io = {
 
 	/* manage.uc: the safe apply armed from here */
 	drop, discard,
+	stager: (by) => by == null ? fs.readfile(STAGER) ?? '' : write_private(STAGER, by),
 	managed: () => {
 		try { return json(fs.readfile(ARMED) ?? 'null'); }
 		catch (e) { return null; }

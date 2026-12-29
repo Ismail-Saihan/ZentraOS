@@ -270,6 +270,9 @@ function answer(m, io, mode) {
 	/* the router's setting and the relay's mark: both */
 	const managing = mode == 'manage' && m.manage === true;
 
+	if (managing)
+		manage.claim(m, io);
+
 	switch (m.op) {
 	case 'apply':
 		return managing ? manage.apply(io) : { status: 403 };
