@@ -13,6 +13,7 @@
 'require cortex.chanai as chanai';
 'require cortex.radio as radio';
 'require cortex.nlbw as nlbw';
+'require cortex.lifeline as lifeline';
 
 /*
  * Cortex dashboard (UniFi Network 11.1 layout): the console column (this
@@ -54,7 +55,8 @@ function chainItem(icon, n, label) {
 
 const upLong = (s) => data.fmtDuration(s, { long: true });
 /* the uplink's short name: WiFi Repeater (cortex/repeater.js), or its network */
-const upName = (u) => u.kind == 'repeater' ? _('WiFi Repeater') : data.netLabel(u.iface?.interface);
+/* a Lifeline connection goes by its network's name until the provider is known */
+const upName = (u) => u.kind == 'repeater' ? _('WiFi Repeater') : u.iface?.interface == 'lifeline' && u.wifi?.ssid ? u.wifi.ssid : data.netLabel(u.iface?.interface);
 
 /* the device whose counters stand for Internet traffic (see the header) */
 function uplinkDev(s) {
@@ -189,6 +191,18 @@ return view.extend({
 		data.poll(() => this.sysRefresh(), 3);
 		this.ispEl = E('span', {}, [ '' ]);
 		this.console = E('div', { 'class': 'u-dcol' });
+		/* the internet moved: read the router again, and ask who the provider is now */
+		this.lifeline = lifeline.widget(() => data.load(true).then((s) => {
+			this.snap = s;
+			this.snapAt = Date.now();
+			const dev = uplinkDev(s);
+			if (dev?.name != this.dev?.name) { this.dev = dev; this.samples = []; this.history(); }
+			return data.isp(null).then((r) => {
+				this.isp = r;
+				this.draw();
+				this.ispWait();
+			});
+		}));
 
 		/* a speed test borrows the throughput row and its sparkline */
 		this.speed = speedtest.widget({ onMode: (on) => this.testMode(on), onLive: (st) => { this.testSt = st; } });
@@ -949,6 +963,7 @@ return view.extend({
 					this.testing ? [ _('Speed Test'), this.speed.values ] :
 						[ _('Throughput'), E('span', { 'data-tip': this.dev ? _('Live, from the hardware counters of %s (%s)').format(this.dev.devs ? this.dev.devs.join(' + ') : this.dev.name, this.dev.label) : null }, [ this.liveEl ]) ]
 				])),
+				this.lifeline.node,
 				this.dev || this.testing ? this.sparkEl : '',
 				this.testing ? this.speed.info : '',
 				this.latency.bar,

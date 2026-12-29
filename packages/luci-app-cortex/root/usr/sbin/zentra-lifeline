@@ -1,0 +1,353 @@
+#!/usr/bin/ucode
+// Zentra Lifeline on the router: what zentra.lifeline decides, done here.
+//   daemon    watch the main internet and join a saved network when it is down
+//   cleanup   remove the station and its routing (at boot, before the network,
+//             so a saved network that is not there cannot hold the WiFi back)
+'use strict';
+
+import * as fs from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+import * as common from 'cortex.common';
+import * as ll from 'zentra.lifeline';
+
+const ubus = connect();
+const STATUS = `${ll.RUN_DIR}/status.json`, CMD = `${ll.RUN_DIR}/cmd`;
+/* how often the data used is written to flash while a connection runs */
+const SAVE_EVERY = 300;
+
+const now = () => clock(true)[0];
+const log = (m) => system([ '/usr/bin/logger', '-t', 'zentra-lifeline', m ]);
+const read_json = (f) => { try { return json(fs.readfile(f) ?? 'null'); } catch (e) { return null; } };
+
+/* quietly: removing a rule that is not there is not news */
+function run(argv) {
+	return system(`${join(' ', map(argv, (a) => `'${replace(a, "'", '')}'`))} >/dev/null 2>&1`, 10000);
+}
+
+function config() {
+	const c = cursor(), sections = [];
+
+	c.foreach('zentra-lifeline', 'network', (s) => push(sections, s));
+
+	return ll.parse(c.get_all('zentra-lifeline', 'main'), sections);
+}
+
+/* ---- the main internet ---- */
+
+/* the up interfaces of the wan zone: [ { dev, addresses } ] */
+function primaries() {
+	const c = cursor(), wan = {}, out = [];
+
+	c.foreach('firewall', 'zone', (z) => {
+		if (z.name == 'wan')
+			for (let n in (type(z.network) == 'array' ? z.network : split(z.network ?? '', ' ')))
+				wan[n] = true;
+	});
+	for (let i in ubus.call('network.interface', 'dump')?.interface)
+		if (wan[i.interface] && i.up && i.l3_device)
+			push(out, { dev: i.l3_device, addresses: map(i['ipv4-address'] ?? [], (a) => a.address) });
+
+	return out;
+}
+
+/* did any probe target answer through any main connection? */
+function probe(wans) {
+	const cmds = [];
+
+	for (let w in wans)
+		if (match(w.dev, /^[A-Za-z0-9_.@-]+$/))
+			for (let t in common.PROBE_TARGETS)
+				push(cmds, `ping -q -c 1 -W 2 -I '${w.dev}' '${t}' >/dev/null 2>&1 && echo ok &`);
+	if (!length(cmds))
+		return false;
+
+	const p = fs.popen(`${join(' ', cmds)} wait`, 'r');
+	const out = p?.read('all');
+
+	p?.close();
+
+	return index(out ?? '', 'ok') >= 0;
+}
+
+/* ---- the radios and the station ---- */
+
+function radios() {
+	const c = cursor(), out = [];
+
+	c.foreach('wireless', 'wifi-device', (d) => {
+		if (d.disabled != '1')
+			push(out, d['.name']);
+	});
+
+	return out;
+}
+
+function scan() {
+	const seen = [];
+
+	for (let radio in radios())
+		for (let e in ubus.call('iwinfo', 'scan', { device: radio })?.results)
+			if (e.ssid)
+				push(seen, { ssid: e.ssid, radio, signal: e.signal, encryption: ll.encryption_of(e.encryption) });
+
+	return seen;
+}
+
+function station() {
+	for (let name, r in ubus.call('network.wireless', 'status') ?? {})
+		for (let i in r.interfaces)
+			if (i.section == ll.STA_SECTION && match(i.ifname ?? '', /^[A-Za-z0-9_.-]+$/))
+				return i.ifname;
+
+	return null;
+}
+
+/* the address and gateway the joined network gave */
+function lease() {
+	const s = ubus.call(`network.interface.${ll.NET}`, 'status');
+	const a = s?.['ipv4-address']?.[0]?.address;
+	const gw = filter([ ...(s?.route ?? []), ...(s?.inactive?.route ?? []) ], (r) => r.target == '0.0.0.0' && r.mask == 0)[0];
+
+	return s?.up && a && s.l3_device ? { address: a, dev: s.l3_device, gateway: gw?.nexthop } : null;
+}
+
+/* every network that may reach the internet may also reach it through here */
+function ensure_firewall() {
+	const c = cursor(), from = {}, have = {};
+	let added = false;
+
+	c.foreach('firewall', 'forwarding', (f) => {
+		if (f.dest == 'wan')
+			from[f.src] = true;
+		else if (f.dest == ll.NET)
+			have[f.src] = true;
+	});
+	for (let src in from)
+		if (!have[src] && match(src, /^[A-Za-z0-9_]+$/)) {
+			const sid = `zll_fwd_${src}`;
+
+			c.set('firewall', sid, 'forwarding');
+			c.set('firewall', sid, 'src', src);
+			c.set('firewall', sid, 'dest', ll.NET);
+			added = true;
+		}
+	if (added) {
+		c.commit('firewall');
+		run([ '/etc/init.d/firewall', 'reload' ]);
+	}
+}
+
+function sta_up(net, radio, encryption) {
+	const c = cursor();
+
+	ensure_firewall();
+	c.set('wireless', ll.STA_SECTION, 'wifi-iface');
+	for (let k, v in { device: radio, mode: 'sta', network: ll.NET, ssid: net.ssid, encryption, key: net.key })
+		if (v != null && !(k == 'key' && (encryption == 'none' || encryption == 'owe')))
+			c.set('wireless', ll.STA_SECTION, k, v);
+		else
+			c.delete('wireless', ll.STA_SECTION, k);
+	c.commit('wireless');
+	ubus.call('network', 'reload');
+}
+
+function sta_down() {
+	const c = cursor();
+
+	if (!c.get('wireless', ll.STA_SECTION))
+		return;
+	c.delete('wireless', ll.STA_SECTION);
+	c.commit('wireless');
+	ubus?.call('network', 'reload');
+}
+
+/* ---- routing: rules of our own, so no other route is changed ---- */
+
+function route_off(old) {
+	for (let i = 0; i < 3; i++)
+		while (run([ '/sbin/ip', '-4', 'rule', 'del', 'pref', `${ll.RULE_PRIO + i}` ]) == 0);
+	run([ '/sbin/ip', '-4', 'route', 'flush', 'table', `${ll.TABLE}` ]);
+	if (old)
+		common.flush_conntrack([ old ]);
+}
+
+let routed = null;
+
+/* put or keep the traffic on the joined network; flush the old connections once */
+function route_on(l, wans) {
+	const want = sprintf('%J', [ l, map(wans, (w) => w.addresses) ]);
+
+	if (want == routed)
+		return;
+
+	const first = routed == null;
+
+	route_off();
+	run([ '/sbin/ip', '-4', 'route', 'replace', 'default', ...(l.gateway && l.gateway != '0.0.0.0' ? [ 'via', l.gateway ] : []),
+		'dev', l.dev, 'table', `${ll.TABLE}` ]);
+	/* answers from a main connection's own address still leave that way */
+	for (let w in wans)
+		for (let a in w.addresses)
+			run([ '/sbin/ip', '-4', 'rule', 'add', 'pref', `${ll.RULE_PRIO}`, 'from', a, 'lookup', 'main' ]);
+	run([ '/sbin/ip', '-4', 'rule', 'add', 'pref', `${ll.RULE_PRIO + 1}`, 'lookup', 'main', 'suppress_prefixlength', '0' ]);
+	run([ '/sbin/ip', '-4', 'rule', 'add', 'pref', `${ll.RULE_PRIO + 2}`, 'lookup', `${ll.TABLE}` ]);
+	routed = want;
+	if (first)
+		for (let w in wans)
+			common.flush_conntrack(w.addresses);
+}
+
+/* ---- the data used ---- */
+
+let usage = read_json(ll.USAGE_FILE) ?? {}, saved = 0, dirty = false, counter = null;
+
+function save_usage(force) {
+	if (!dirty || (!force && now() - saved < SAVE_EVERY))
+		return;
+	fs.mkdir('/etc/zentra', 0700);
+	if (fs.writefile(`${ll.USAGE_FILE}.new`, sprintf('%J', usage)) != null)
+		fs.rename(`${ll.USAGE_FILE}.new`, ll.USAGE_FILE);
+	saved = now();
+	dirty = false;
+}
+
+function count(net, dev, t) {
+	const read = (n) => +(fs.readfile(`/sys/class/net/${dev}/statistics/${n}`) ?? 0);
+	const total = read('rx_bytes') + read('tx_bytes');
+
+	/* a new interface starts at zero: all of it is new */
+	const delta = counter?.dev == dev && total >= counter.total ? total - counter.total : total;
+
+	counter = { dev, total };
+
+	const u = ll.used(usage, net, t);
+
+	u.bytes += delta;
+	usage[net.ssid] = u;
+	if (delta)
+		dirty = true;
+}
+
+/* ---- the loop ---- */
+
+function write_status(cfg, state, t, l) {
+	const nets = map(cfg.networks, (n) => {
+		const u = ll.used(usage, n, t);
+
+		return { id: n.id, ssid: n.ssid, limit: n.limit, period: n.period, bytes: u.bytes, anyway: u.anyway };
+	});
+	const cur = filter(cfg.networks, (n) => n.id == state.net)[0];
+
+	fs.writefile(`${STATUS}.new`, sprintf('%J', { phase: state.phase, id: state.net, ssid: cur?.ssid ?? null, error: state.error,
+		/* for the provider lookup (cortex.isp) */
+		dev: state.phase == 'active' ? l?.dev ?? null : null, gateway: state.phase == 'active' ? l?.gateway ?? null : null,
+		internet: cfg.enabled ? !state.down : null, manual: state.manual, held: state.held, networks: nets }));
+	fs.rename(`${STATUS}.new`, STATUS);
+}
+
+/* a change of settings still waiting to be confirmed may be put back: leave the files alone */
+const waiting = () => fs.stat('/etc/zentra/apply/pending') || fs.stat('/var/run/zentra-apply/pending');
+
+function daemon() {
+	let state = ll.start_state(), pinged = -ll.PING_EVERY, station_dev = null, lamp = null;
+
+	fs.mkdir(ll.RUN_DIR, 0700);
+	sta_down();
+	route_off();
+
+	while (true) {
+		try {
+			const cfg = config(), t = localtime(), wans = primaries();
+
+			if (cfg.enabled && now() - pinged >= ll.PING_EVERY) {
+				pinged = now();
+				state = ll.ping_result(state, probe(wans), now(), length(wans) > 0);
+			}
+
+			station_dev = station();
+
+			const l = lease();
+			const assoc = station_dev != null && length(ubus.call('iwinfo', 'assoclist', { device: station_dev })?.results) > 0;
+			const cur = filter(cfg.networks, (n) => n.id == state.net)[0];
+
+			if (state.phase == 'active' && cur && l)
+				count(cur, l.dev, t);
+
+			let command = read_json(CMD);
+
+			if (command) {
+				fs.unlink(CMD);
+				if (command.op == 'connect') {
+					const n = filter(cfg.networks, (x) => x.id == command.id)[0];
+
+					/* asked for by hand: over the limit too */
+					if (n && ll.over_limit(usage, n, t)) {
+						usage[n.ssid] = { ...ll.used(usage, n, t), anyway: true };
+						dirty = true;
+						save_usage(true);
+					}
+				}
+			}
+
+			if (!waiting()) {
+				let o = { now: now(), t, usage, associated: assoc, address: l != null, seen: null, command };
+				let r = ll.step(cfg, state, o);
+
+				if ('scan' in r.actions)
+					r = ll.step(cfg, r.state, { ...o, command: null, seen: scan() });
+
+				const was = state.phase;
+
+				state = r.state;
+				for (let a in r.actions) {
+					if (a == 'sta_up') {
+						counter = null;
+						sta_up(filter(cfg.networks, (n) => n.id == state.net)[0], state.radio, state.encryption);
+					}
+					else if (a == 'sta_down') {
+						sta_down();
+						save_usage(true);
+					}
+					else if (a == 'route_off') {
+						route_off(l?.address);
+						routed = null;
+						log('left the backup connection');
+					}
+				}
+				if (state.phase == 'active' && l) {
+					route_on(l, wans);
+					if (was != 'active')
+						log('using the backup connection');
+				}
+			}
+
+			save_usage(false);
+			write_status(cfg, state, t, l);
+
+			/* the front light follows at once */
+			const shown = `${state.phase == 'active'} ${state.down}`;
+
+			if (shown != lamp) {
+				lamp = shown;
+				ubus.call('service', 'signal', { name: 'cortex-led', signal: 1 });
+			}
+		}
+		catch (e) {
+			log(`${e.message ?? e}`);
+		}
+		sleep(ll.ROUND * 1000);
+	}
+}
+
+if (ARGV[0] == 'daemon')
+	daemon();
+else if (ARGV[0] == 'cleanup') {
+	sta_down();
+	route_off();
+	fs.unlink(STATUS);
+}
+else {
+	warn('Usage: zentra-lifeline daemon|cleanup\n');
+	exit(2);
+}

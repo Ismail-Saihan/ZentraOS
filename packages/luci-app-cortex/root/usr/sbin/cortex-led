@@ -1,6 +1,7 @@
 #!/usr/bin/ucode -S
 // Front lights of the router: power, LAN, WiFi, WAN green and red. A light
-// is steady: on = link up. Nothing here reads traffic. The process sleeps
+// is steady, on = link up, but the red Internet light pulses while Zentra
+// Lifeline carries the traffic. Nothing here reads traffic. The process sleeps
 // until the kernel reports a link change, once a minute for the schedule,
 // and for the Internet check. Started by /etc/init.d/cortex-led, restarted
 // when its settings change; HUP (the Mesh button) makes it look again.
@@ -17,6 +18,9 @@ const LEDS = '/sys/class/leds';
 const NET = '/sys/class/net';
 const STATE = '/tmp/cortex-led.state';
 const BUTTON = '/tmp/cortex-led.override';
+const LIFELINE = '/var/run/zentra-lifeline/status.json';
+/* ms: the beat of the red light while the backup connection is used */
+const PULSE_ON = 500, PULSE_OFF = 700;
 const SYNCED = '/tmp/cortex-led.synced';
 
 const uci = cursor();
@@ -35,6 +39,16 @@ function set_led(name, want) {
 	if (trigger == null)
 		return;
 
+	if (want == 'pulse') {
+		/* left alone once it blinks, so the beat does not stutter */
+		if (index(trigger, '[timer]') < 0) {
+			fs.writefile(`${dir}/trigger`, 'timer');
+			fs.writefile(`${dir}/delay_on`, `${PULSE_ON}`);
+			fs.writefile(`${dir}/delay_off`, `${PULSE_OFF}`);
+		}
+		return;
+	}
+
 	if (index(trigger, '[none]') < 0)
 		fs.writefile(`${dir}/trigger`, 'none');
 
@@ -45,6 +59,18 @@ function set_led(name, want) {
 /* carrier of a device that is down cannot be read: no link */
 const has_link = (dev) => trim(fs.readfile(`${NET}/${dev}/carrier`) ?? '') == '1';
 const any_link = (re) => length(filter(fs.lsdir(NET) ?? [], (d) => match(d, re) && has_link(d))) > 0;
+
+/* what Zentra Lifeline says: { backup: it carries the traffic, down: the main internet does not } */
+function lifeline() {
+	try {
+		const s = json(fs.readfile(LIFELINE) ?? 'null');
+
+		return { backup: s?.phase == 'active', down: s?.internet === false };
+	}
+	catch (e) {
+		return {};
+	}
+}
 
 function button() {
 	const m = match(fs.readfile(BUTTON) ?? '', /^([01]) ([01])/);
@@ -86,7 +112,11 @@ function apply() {
 
 	fs.writefile(STATE, `${lit ? 1 : 0} ${night ? 1 : 0}\n`);
 
-	for (let name, want in state({ lit, lan: any_link(/^lan[0-9]+$/), wlan: any_link(/^phy[0-9]+-ap[0-9]+$/), wan: wan_up, down: fails >= DOWN_AFTER }))
+	const ll = lifeline();
+
+	/* "Internet Warning" off: no steady red for a connection that does not answer */
+	for (let name, want in state({ lit, lan: any_link(/^lan[0-9]+$/), wlan: any_link(/^phy[0-9]+-ap[0-9]+$/), wan: wan_up,
+		down: ll.down || (on(conf.internet) && fails >= DOWN_AFTER), backup: ll.backup }))
 		set_led(name, want);
 
 	if (lit && wan_up && (!was_up || !was_lit) && on(conf.internet))

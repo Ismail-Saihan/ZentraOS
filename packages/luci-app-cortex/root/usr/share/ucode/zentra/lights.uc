@@ -37,15 +37,18 @@ export function is_lit(on, night, button) {
 	return on && !night;
 };
 
-/* s: { lit, lan, wlan, wan, down } -> { LED name: on } ; steady, on = link up */
+/* s: { lit, lan, wlan, wan, down, backup } -> { LED name: true | false | 'pulse' }.
+ * LAN, WiFi: steady, on = link up. Internet: green = the main connection works;
+ * red pulsing = Zentra Lifeline carries the internet; red steady = the main
+ * internet is down (no cable, or no answer) and nothing stands in for it */
 export function state(s) {
-	const wan = !!(s.lit && s.wan);
+	const green = !!(s.lit && s.wan && !s.down && !s.backup);
 
 	return {
 		'green:power': !!s.lit,
 		'green:lan': !!(s.lit && s.lan),
 		'green:wlan': !!(s.lit && s.wlan),
-		'green:wan': wan && !s.down,
-		'red:wan': wan && !!s.down
+		'green:wan': green,
+		'red:wan': !s.lit ? false : s.backup ? 'pulse' : !green
 	};
 };

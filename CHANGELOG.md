@@ -3,14 +3,25 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
-## 2.9 - 2026-12-29
+## 2.9 - 2026-12-30
 
 ### New
-- ZentraOS Cloud has a Manage choice under Settings > System > Access. From the cloud you can then change the name, password and on/off of your WiFi networks, set speed limits for devices and restart the router. Everything else stays view only. It is off unless you choose it, and the cloud account needs two-step sign-in.
+- ZentraOS Cloud has a Manage choice under Settings > System > Access. From the cloud you can then change the name, password and on/off of the WiFi networks your router broadcasts, set speed limits for devices and restart the router. Everything else stays view only. It is off unless you choose it, and the cloud account needs two-step sign-in.
 - A change made from the cloud is kept only when the router connects to the cloud again after it. Otherwise the settings from before come back by themselves.
 
+## 2.8 - 2026-12-30
+
+### New
+- Zentra Lifeline: backup internet from your phone's hotspot or another WiFi. Press Lifeline on the Dashboard, turn it on and add a network. When the internet is down and a saved network is in range, the router joins it, and switches back when the main connection has been steady for a minute.
+- The front Internet light pulses red while Lifeline is in use, and is steady red when the internet is down with no backup.
+- Lifeline switches over within seconds, and waits longer before switching back to a line that keeps failing.
+- Each saved network can have a data limit, per day or per month (optional). At the limit the router leaves it; "Connect anyway" overrides.
+
+### Fixed
+- On screens about 1440 pixels wide, the Connections table on the Dashboard is no longer cut off.
+
 ### Security
-- A value with several lines in a speed limit's device address could run commands on the router. The address is now checked as a whole.
+- Speed limits: a badly formed device address in the settings could run commands on the router. Addresses are now checked as a whole.
 
 ## 2.7 - 2026-12-29
 

@@ -180,7 +180,7 @@
 
 /* two ring cards side by side need some 1300 px: one below the other from there down, and
    below 1200 px each table goes under its ring */
-@media (max-width: 1320px) { .u-dgrid .u-dringw { grid-column: 1 / -1; } }
+@media (max-width: 1500px) { .u-dgrid .u-dringw { grid-column: 1 / -1; } }
 @media (max-width: 1200px) {
 	.u-dring { flex-wrap: wrap; justify-content: center; }
 	.u-dring-t { flex-basis: 100%; }

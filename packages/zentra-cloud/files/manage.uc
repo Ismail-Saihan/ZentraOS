@@ -2,7 +2,8 @@
 // apply for them. cloud.uc asks here when the router's mode is "manage" and
 // the relay marked the request. Whatever is not listed here is never made.
 //
-//   wireless, existing wifi-iface sections: ssid, key, disabled
+//   wireless, existing access point (wifi-iface, mode ap) sections: ssid, key,
+//   disabled. A network the router joins is never changed from the cloud
 //   cortex-limit, limit sections: add, delete; mac, name, down, up
 //   restart
 //
@@ -184,6 +185,12 @@ export function maskChanges(changes, secrets) {
 	return out;
 };
 
+/* a section's type; a WiFi network the router joins (not one it broadcasts) is
+   a kind of its own, which nothing here matches */
+export function kind(s) {
+	return s?.['.type'] == 'wifi-iface' && (s.mode ?? 'ap') != 'ap' ? 'wifi-client' : s?.['.type'];
+};
+
 /* { name: type } of a config as the session sees it, or null */
 function sections_of(io, config, managing) {
 	const r = io.call('uci', 'get', { config }, managing);
@@ -194,7 +201,7 @@ function sections_of(io, config, managing) {
 	const out = {};
 
 	for (let n, s in r.data.values)
-		out[n] = s?.['.type'];
+		out[n] = kind(s);
 
 	return out;
 }

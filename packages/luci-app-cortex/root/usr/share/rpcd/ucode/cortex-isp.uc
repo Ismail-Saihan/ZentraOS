@@ -47,8 +47,18 @@ function forget() {
 			unlink(`${isp.DIR}/${f}`);
 }
 
-/* the uplink: the main table's IPv4 default route, its device and gateway */
+/* the uplink: the main table's IPv4 default route, its device and gateway.
+   While Zentra Lifeline carries the traffic, it is the network it joined,
+   even when the main connection still has its route */
 function uplink() {
+	try {
+		const l = json(readfile('/var/run/zentra-lifeline/status.json') ?? 'null');
+
+		if (l?.phase == 'active' && valid_netdev(l.dev))
+			return { dev: l.dev, gw: l.gateway ?? '' };
+	}
+	catch (e) {}
+
 	for (let l in split(readfile('/proc/net/route') ?? '', '\n')) {
 		const f = split(trim(l), /\s+/);
 

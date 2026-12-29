@@ -20,6 +20,13 @@ const stage = (method, args) => manage.stage(method, args, SECTIONS[args?.config
 const set = (config, section, values) => stage('set', { config, section, values });
 const wifi = (values) => set('wireless', 'ap0', values);
 
+/* a network the router joins is not one it broadcasts */
+eq('an access point', manage.kind({ '.type': 'wifi-iface', mode: 'ap' }), 'wifi-iface');
+eq('no mode is an access point', manage.kind({ '.type': 'wifi-iface' }), 'wifi-iface');
+for (let m in [ 'sta', 'mesh', 'adhoc', 'monitor', '' ])
+	eq(`mode ${m} is not`, manage.kind({ '.type': 'wifi-iface', mode: m }), 'wifi-client');
+eq('a joined network is not edited', stage('set', { config: 'wireless', section: 'up0', values: { ssid: 'x' } }, { up0: 'wifi-client' }), null);
+
 /* wireless: three options of existing wifi-iface sections */
 eq('ssid', wifi({ ssid: 'Home' }), { config: 'wireless', section: 'ap0', values: { ssid: 'Home' } });
 for (let v in [ 'x', many('a', 32), 'ü' + many('a', 30), "it's \"quoted\" $(id) `id`;|&", ' ' ])

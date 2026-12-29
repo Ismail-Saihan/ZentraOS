@@ -122,7 +122,7 @@ function quiet(p, fallback) {
  * their usual spelling, longer names as they are. The one place for it:
  * tests/ssot fails on another "length <= 4 ? ... toUpperCase" rule. */
 /* wwan: a WiFi uplink (cortex/wifiwan.js NET, as LuCI's Join Network names it) */
-const NETNAMES = { voip: 'VoIP', iot: 'IoT', wwan: 'WiFi WAN' };
+const NETNAMES = { voip: 'VoIP', iot: 'IoT', wwan: 'WiFi WAN', lifeline: 'Lifeline' };
 
 function netLabel(n) {
 	const s = String(n ?? '');
@@ -906,7 +906,8 @@ return baseclass.extend({
 		});
 		/* IPv4 routes first (the dashboard's address and gateway are IPv4),
 		 * then metric, then a WAN before the LAN */
-		cands.sort((a, b) => (b.v4 - a.v4) || (a.metric - b.metric) || (b.wan - a.wan));
+		/* Zentra Lifeline's network is up only while it is being used */
+		cands.sort((a, b) => (b.v4 - a.v4) || ((b.iface.interface == 'lifeline') - (a.iface.interface == 'lifeline')) || (a.metric - b.metric) || (b.wan - a.wan));
 		if (cands.length) {
 			const c = cands[0], i = c.iface;
 			/* an additional PPPoE session sits on a macvlan of the port/VLAN */

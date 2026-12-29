@@ -178,6 +178,9 @@ return view.extend({
 		const by = {};
 
 		uci.sections('wireless', 'wifi-iface').forEach((s) => {
+			/* Zentra Lifeline's own, while it uses a saved network */
+			if (s['.name'] == 'zll_sta') return;
+
 			const k = (s.mode || 'ap') == 'ap' ? `ap\0${s.ssid}` : `x\0${s['.name']}`;
 
 			(by[k] ??= { ssid: s.ssid || '?', mode: s.mode || 'ap', ifaces: [] }).ifaces.push(s);

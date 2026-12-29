@@ -26,7 +26,10 @@ const on = { lit: true, lan: true, wlan: true, wan: true, down: false };
 eq('all on', l.state(on), { 'green:power': true, 'green:lan': true, 'green:wlan': true, 'green:wan': true, 'red:wan': false });
 eq('internet down', l.state({ ...on, down: true })['red:wan'], true);
 eq('internet down, not green', l.state({ ...on, down: true })['green:wan'], false);
-eq('no cable, no red', l.state({ ...on, wan: false, down: true })['red:wan'], false);
+eq('no cable is down: red', l.state({ ...on, wan: false })['red:wan'], true);
+eq('on the backup: pulsing', l.state({ ...on, backup: true })['red:wan'], 'pulse');
+eq('on the backup without a cable: pulsing', l.state({ ...on, wan: false, down: true, backup: true })['red:wan'], 'pulse');
+eq('on the backup: not green', l.state({ ...on, backup: true })['green:wan'], false);
 eq('dark', length(filter(values(l.state({ ...on, lit: false, down: true })), (v) => v)), 0);
 
 /* services */

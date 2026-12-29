@@ -35,7 +35,7 @@ return view.extend({
 		}
 
 		f.check('on', _('Lights'), led.on != '0', _('Front lights on'));
-		f.check('internet', _('Internet Warning'), led.internet != '0', _('The WAN light turns red when the Internet is down'), { show: lit });
+		f.check('internet', _('Internet Warning'), led.internet != '0', _('The WAN light turns red when the Internet is down. It pulses red while Lifeline is in use, either way'), { show: lit });
 		f.check('night', _('Night Mode'), led.night == '1', _('Switch the lights off on a daily schedule'), { show: lit });
 		f.input('off_at', _('Lights Off At'), led.off_at, { type: 'time', show: (v) => v.on && v.night, validate: (v) => data.vHHMM(v) });
 		f.input('on_at', _('Lights On At'), led.on_at, { type: 'time', show: (v) => v.on && v.night,
@@ -64,7 +64,8 @@ return view.extend({
 				[ _('LAN'), _('A device is connected to a LAN port.') ],
 				[ _('WiFi'), _('WiFi is on.') ],
 				[ _('WAN green'), _('The Internet cable is connected.') ],
-				[ _('WAN red'), _('The cable is connected, but the Internet does not answer.') ]
+				[ _('WAN red'), _('The Internet is down: no cable, or no answer.') ],
+			[ _('WAN red, pulsing'), _('Zentra Lifeline is carrying the Internet.') ]
 			]))
 		]);
 	},
