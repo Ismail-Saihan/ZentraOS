@@ -60,15 +60,22 @@ const FAM = ARGV[2] == '6' ? '6' : '4';
 const files = isp.paths(UPLINK ? null : DEV);
 const cmd = !DEV ? `uclient-fetch -q -T ${isp.TIMEOUT} -U '${AGENT}' --header='${REFERER}' -O - '${URL}'` :
 	CURL ? `curl -s -m ${isp.TIMEOUT} -${FAM} --interface '${DEV}' -A '${AGENT}' -H '${REFERER}' '${URL}'` : null;
-const p = cmd ? popen(`${cmd} 2>/dev/null`, 'r') : null;
-const body = p?.read('all');
+let body = null, d = null;
 
-p?.close();
+/* right after the internet changed its way out, names may not resolve yet:
+   a few tries, well within isp.RUNNING, before an error is kept */
+for (let i = 0; cmd && i < 3 && !(+(d?.asn ?? 0) > 0); i++) {
+	if (i)
+		sleep(5000);
 
-let d = null;
+	const p = popen(`${cmd} 2>/dev/null`, 'r');
 
-try { d = json(body ?? ''); }
-catch (e) { d = null; }
+	body = p?.read('all');
+	p?.close();
+
+	try { d = json(body ?? ''); }
+	catch (e) { d = null; }
+}
 
 const asn = +(d?.asn ?? 0);
 const res = asn > 0
