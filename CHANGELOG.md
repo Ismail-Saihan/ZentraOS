@@ -7,6 +7,8 @@ update. Keep the headings New, Fixed and Security.
 
 ### New
 - Zentra Lifeline: backup internet from your phone's hotspot or another WiFi. Press Lifeline on the Dashboard, turn it on and add a network. When the internet is down and a saved network is in range, the router joins it, and switches back when the main connection has been steady for a minute.
+- The front Internet light pulses red while Lifeline is in use, and is steady red when the internet is down with no backup.
+- Lifeline switches over within seconds, and waits longer before switching back to a line that keeps failing.
 - Each saved network can have a data limit, per day or per month (optional). At the limit the router leaves it; "Connect anyway" overrides.
 
 ### Fixed

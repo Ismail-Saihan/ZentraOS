@@ -1158,3 +1158,44 @@ button.u-link.u-wrestore[disabled] { color: var(--u-t4); }
 
 	.u-junc circle { stroke: transparent; stroke-width: 16; }
 }
+
+/* Zentra Lifeline's window (cortex/lifeline.js) */
+.modal.u-ll-modal { width: min(460px, calc(100vw - 24px)); max-width: none; }
+.u-ll h5 { margin: 0 0 12px; font-size: 15px; }
+.u-ll-state { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; margin-bottom: 14px; border: 1px solid var(--u-div); border-radius: 8px; }
+.u-ll-state > i { flex: none; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--u-t3); }
+.u-ll-state.ok > i { background: var(--u-green); }
+.u-ll-state.on > i, .u-ll-state.bad > i { background: var(--u-red); }
+.u-ll-state.on > i { animation: u-ll-pulse 1.2s ease-in-out infinite; }
+.u-ll-state.busy > i { background: var(--u-orange); animation: u-ll-pulse 1.2s ease-in-out infinite; }
+@keyframes u-ll-pulse { 50% { opacity: .2; } }
+@media (prefers-reduced-motion: reduce) { .u-ll-state > i { animation: none; } }
+.u-ll-state strong, .u-ll-state span { display: block; }
+.u-ll-state span { color: var(--u-t3); font-size: 12px; }
+.u-ll-apply, .u-ll-switch { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.u-ll-apply { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--u-blue); }
+.u-ll-list, .u-ll-pick { list-style: none; margin: 0 0 12px; padding: 0; }
+.u-ll-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; margin: 0 0 8px; border: 1px solid var(--u-div); border-radius: 8px; }
+.u-ll-list li.on { border-color: var(--u-blue); }
+.u-ll-net { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.u-ll-net span { font-size: 12px; }
+.u-ll-meter { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--u-div); overflow: hidden; }
+.u-ll-meter i { display: block; height: 100%; background: var(--u-blue); }
+.u-ll-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.u-ll-acts span { display: flex; gap: 10px; font-size: 12px; }
+.u-ll .btn.u-ll-add { width: 100%; }
+.u-ll-pick { max-height: 46vh; overflow: auto; }
+.u-ll-pick button { display: flex; gap: 12px; align-items: center; width: 100%; padding: 11px 8px; border: 0; border-bottom: 1px solid var(--u-div); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.u-ll-pick button:hover, .u-ll-pick button:focus-visible { background: rgba(128, 136, 147, .12); }
+.u-ll-pick strong { flex: 1; overflow-wrap: anywhere; }
+.u-ll-bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 12px; flex: none; }
+.u-ll-bars i { width: 3px; border-radius: 1px; background: var(--u-div); }
+.u-ll-bars i:nth-child(1) { height: 4px; }
+.u-ll-bars i:nth-child(2) { height: 8px; }
+.u-ll-bars i:nth-child(3) { height: 12px; }
+.u-ll-bars i.on { background: var(--u-blue); }
+.u-ll-how { margin-top: 14px; font-size: 12px; color: var(--u-t3); }
+.u-ll-how summary { cursor: pointer; }
+.u-ll-how ul { margin: 8px 0 0; padding-left: 18px; }
+.u-ll-foot { display: flex; gap: 10px; align-items: center; justify-content: flex-end; margin-top: 16px; }
+.u-ll-foot .u-link { margin-right: auto; }

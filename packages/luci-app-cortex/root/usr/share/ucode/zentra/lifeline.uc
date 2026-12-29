@@ -1,7 +1,14 @@
 // Zentra Lifeline: when the main internet is down, join a saved WiFi network
 // (a phone's hotspot or another WiFi) and use it until the main one is back.
 // The decisions only, without the router: /usr/sbin/zentra-lifeline does what
-// step() says. Licensed to the public under the Apache License 2.0.
+// step() says. When it switches:
+//   to the backup   the cable is out (LINK_ROUNDS looks) or nothing answers
+//                   (DOWN_ROUNDS pings); the first saved network in range
+//   back            the main internet has answered without a break for
+//                   BACK_AFTER; if it fails again within FLAP_WINDOW of that,
+//                   the next wait doubles, up to BACK_MAX
+//   away from a     it reached its data limit, or was gone for LOST_AFTER; one
+//   backup          that cannot be joined is left alone for RETRY_AFTER Licensed to the public under the Apache License 2.0.
 'use strict';
 
 export const RUN_DIR = '/var/run/zentra-lifeline';
@@ -13,9 +20,10 @@ export const RULE_PRIO = 30000;
 export const TABLE = 900;
 
 /* seconds */
-export const ROUND = 5, PING_EVERY = 10, SCAN_EVERY = 30, CONNECT_WAIT = 45, LOST_AFTER = 30, BACK_AFTER = 60, RETRY_AFTER = 300;
-/* rounds of pings without any answer before the main internet counts as down */
-export const DOWN_ROUNDS = 3;
+export const ROUND = 2, PING_EVERY = 3, SCAN_EVERY = 8, SCAN_SLOW = 30, SCAN_FAST_FOR = 120, CONNECT_WAIT = 45, LOST_AFTER = 30, BACK_AFTER = 60, BACK_MAX = 300, FLAP_WINDOW = 300, RETRY_AFTER = 300;
+/* rounds of pings without any answer before the main internet counts as down,
+   and looks without any link at all (cable out) */
+export const DOWN_ROUNDS = 4, LINK_ROUNDS = 2;
 export const MAX_NETWORKS = 8;
 export const WARN_PCT = 80;
 
@@ -86,24 +94,32 @@ export function over_limit(usage, net, t) {
 };
 
 export function start_state() {
-	return { phase: 'off', fails: 0, down: false, ok_since: null, since: 0, scanned: -SCAN_EVERY,
-		net: null, radio: null, encryption: null, manual: false, held: false, lost_since: null, failed: {}, error: null };
+	return { phase: 'off', fails: 0, unlinked: 0, down: false, ok_since: null, since: 0, scanned: -SCAN_EVERY,
+		returned: null, wait: BACK_AFTER, net: null, radio: null, encryption: null, manual: false, held: false, lost_since: null, failed: {}, error: null };
 };
 
-/* one round of pings of the main internet: answered or not */
-export function ping_result(state, ok, now) {
+/* one look at the main internet: did a ping answer, and is there a link at all
+   (link false: no main connection is up, so there is nothing to ping) */
+export function ping_result(state, ok, now, link) {
 	const s = { ...state };
 
+	s.unlinked = link === false ? (s.unlinked ?? 0) + 1 : 0;
 	if (ok) {
 		s.fails = 0;
 		s.ok_since ??= now;
-		if (s.down && now - s.ok_since >= BACK_AFTER)
+		if (s.down && now - s.ok_since >= (s.wait ?? BACK_AFTER)) {
 			s.down = false;
+			s.returned = now;
+		}
 	}
 	else {
 		s.ok_since = null;
-		if (++s.fails >= DOWN_ROUNDS)
+		if (++s.fails >= DOWN_ROUNDS || s.unlinked >= LINK_ROUNDS) {
+			/* down again soon after coming back: an unsteady line, ask more of it */
+			if (!s.down)
+				s.wait = s.returned != null && now - s.returned < FLAP_WINDOW ? min((s.wait ?? BACK_AFTER) * 2, BACK_MAX) : BACK_AFTER;
 			s.down = true;
+		}
 	}
 	if (!s.down)
 		s.held = false;
@@ -209,8 +225,11 @@ export function step(cfg, state, o) {
 				enter('limit');
 			break;
 		}
-		if (s.phase != 'searching')
+		if (s.phase != 'searching') {
 			enter('searching');
+			/* look at once, not after the pause of an earlier search */
+			s.scanned = now - SCAN_SLOW;
+		}
 		if (o.seen) {
 			const found = pick(cfg, o.seen, s, o.usage, now, o.t, wanted);
 
@@ -228,7 +247,8 @@ export function step(cfg, state, o) {
 				enter('standby');
 			}
 		}
-		else if (now - s.scanned >= SCAN_EVERY) {
+		/* often at first, then rarely: each search briefly slows the router's WiFi */
+		else if (now - s.scanned >= (s.manual || now - s.since < SCAN_FAST_FOR ? SCAN_EVERY : SCAN_SLOW)) {
 			s.scanned = now;
 			push(actions, 'scan');
 		}

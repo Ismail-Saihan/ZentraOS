@@ -24,16 +24,26 @@ ok(ll.encryption_of({ enabled: true, wpa: [ 2 ], authentication: [ 'psk' ] }) ==
 ok(ll.encryption_of({ enabled: true, wpa: [ 2, 3 ], authentication: [ 'psk', 'sae' ] }) == 'sae-mixed', 'wpa2/3');
 ok(ll.encryption_of({ enabled: true, wpa: [ 2 ], authentication: [ '802.1x' ] }) == null, 'enterprise refused');
 
-/* the main internet is down only after three silent rounds, back after a steady minute */
+/* the main internet is down only after four silent rounds, back after a steady minute */
 let s = ll.start_state();
 s = ll.ping_result(s, false, 0); s = ll.ping_result(s, false, 10);
 ok(!s.down, 'two misses are not down');
-s = ll.ping_result(s, false, 20);
-ok(s.down, 'three misses are');
+s = ll.ping_result(s, false, 13); s = ll.ping_result(s, false, 16);
+ok(s.down, 'four misses are');
+let u = ll.ping_result(ll.start_state(), false, 0, false);
+ok(!u.down, 'one look without a link is not enough');
+ok(ll.ping_result(u, false, 3, false).down, 'a cable that is out counts after two');
 s = ll.ping_result(s, true, 30); s = ll.ping_result(s, true, 60);
 ok(s.down, 'not back at once');
 s = ll.ping_result(s, true, 90);
 ok(!s.down, 'back after a minute');
+
+/* a line that fails again soon has to prove itself longer */
+let f = ll.ping_result(s, false, 100, false); f = ll.ping_result(f, false, 103, false);
+ok(f.down && f.wait == 120, 'failing again soon doubles the wait');
+f = ll.ping_result(f, true, 110); f = ll.ping_result(f, true, 180);
+ok(f.down, 'a minute is not enough then');
+ok(!ll.ping_result(f, true, 231).down, 'two minutes are');
 
 const SEEN = [ { ssid: 'Office', radio: 'radio1', signal: -40, encryption: 'psk2' },
 	{ ssid: 'Phone', radio: 'radio0', signal: -70, encryption: 'psk2' }, { ssid: 'Phone', radio: 'radio1', signal: -50, encryption: 'sae' } ];

@@ -55,7 +55,8 @@ function chainItem(icon, n, label) {
 
 const upLong = (s) => data.fmtDuration(s, { long: true });
 /* the uplink's short name: WiFi Repeater (cortex/repeater.js), or its network */
-const upName = (u) => u.kind == 'repeater' ? _('WiFi Repeater') : data.netLabel(u.iface?.interface);
+/* a Lifeline connection goes by its network's name until the provider is known */
+const upName = (u) => u.kind == 'repeater' ? _('WiFi Repeater') : u.iface?.interface == 'lifeline' && u.wifi?.ssid ? u.wifi.ssid : data.netLabel(u.iface?.interface);
 
 /* the device whose counters stand for Internet traffic (see the header) */
 function uplinkDev(s) {
@@ -190,7 +191,18 @@ return view.extend({
 		data.poll(() => this.sysRefresh(), 3);
 		this.ispEl = E('span', {}, [ '' ]);
 		this.console = E('div', { 'class': 'u-dcol' });
-		this.lifeline = lifeline.widget();
+		/* the internet moved: read the router again, and ask who the provider is now */
+		this.lifeline = lifeline.widget(() => data.load(true).then((s) => {
+			this.snap = s;
+			this.snapAt = Date.now();
+			const dev = uplinkDev(s);
+			if (dev?.name != this.dev?.name) { this.dev = dev; this.samples = []; this.history(); }
+			return data.isp(null).then((r) => {
+				this.isp = r;
+				this.draw();
+				this.ispWait();
+			});
+		}));
 
 		/* a speed test borrows the throughput row and its sparkline */
 		this.speed = speedtest.widget({ onMode: (on) => this.testMode(on), onLive: (st) => { this.testSt = st; } });

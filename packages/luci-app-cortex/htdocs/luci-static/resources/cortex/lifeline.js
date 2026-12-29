@@ -2,23 +2,26 @@
 'require baseclass';
 'require dom';
 'require rpc';
+'require ui';
 'require uci';
 'require cortex.data as data';
 'require cortex.set as set';
-'require cortex.ui as cui';
 'require cortex.wifiwan as wifiwan';
 
 /*
  * Zentra Lifeline on the Dashboard: a saved WiFi network (a phone's hotspot,
- * or another WiFi) as backup internet. The watcher is /usr/sbin/zentra-lifeline;
- * the saved networks are uci zentra-lifeline, which come into use from Unsaved
- * Changes like every other setting. Connect and Disconnect act at once.
- * Licensed to the public under the Apache License 2.0.
+ * or another WiFi) as backup internet. The watcher is /usr/sbin/zentra-lifeline
+ * (its switching rules: zentra.lifeline). The card is a window in the middle:
+ * what it is doing now, the saved networks, and adding one in two steps
+ * (choose it, type its password). Settings are uci zentra-lifeline and come
+ * into use when applied, here or under Unsaved Changes; Connect and
+ * Disconnect act at once. Licensed to the public under the Apache License 2.0.
  */
 
 const callStatus = rpc.declare({ object: 'zentra.lifeline', method: 'status', expect: { '': {} }, reject: true });
 const callConnect = rpc.declare({ object: 'zentra.lifeline', method: 'connect', params: [ 'id' ] });
 const callDisconnect = rpc.declare({ object: 'zentra.lifeline', method: 'disconnect' });
+const callChanges = rpc.declare({ object: 'uci', method: 'changes', expect: { changes: {} } });
 
 const CONF = 'zentra-lifeline';
 const MAX_NETWORKS = 8;
@@ -26,143 +29,251 @@ const MAX_NETWORKS = 8;
 const WARN_PCT = 80;
 
 const WHY = {
-	not_found: _('No saved network is in range.'),
+	not_found: _('That network is not in range. Is the hotspot on?'),
 	no_join: _('Could not join. Check the password and that the hotspot is on.'),
 	no_address: _('Joined, but that network gave no address.'),
 	lost: _('The connection was lost.')
 };
 
-const periodName = (p) => p == 'day' ? _('a day') : _('a month');
 const usedText = (n) => n.limit
-	? _('%s of %s %s').format(data.fmtBytes(n.bytes), data.fmtBytes(n.limit * 1000000), periodName(n.period))
-	: _('%s used').format(data.fmtBytes(n.bytes));
+	? (n.period == 'day' ? _('%s of %s today') : _('%s of %s this month')).format(data.fmtBytes(n.bytes), data.fmtBytes(n.limit * 1000000))
+	: (n.period == 'day' ? _('%s used today') : _('%s used this month')).format(data.fmtBytes(n.bytes));
 const nearLimit = (n) => n.limit > 0 && !n.anyway && n.bytes >= n.limit * 10000 * WARN_PCT;
+const button = (label, cls, fn) => E('button', { 'type': 'button', 'class': `btn ${cls || ''}`, 'click': fn }, [ label ]);
+const link = (label, cls, fn) => E('button', { 'type': 'button', 'class': `u-link ${cls || ''}`, 'click': fn }, [ label ]);
+const current = (st) => (st.networks || []).filter((n) => n.id == st.id)[0];
 
-function stateText(st) {
-	const cur = (st.networks || []).filter((n) => n.id == st.id)[0];
-
+/* the state as [ colour, headline, explanation ] */
+function headline(st) {
 	switch (st.phase) {
-	case 'standby': return WHY[st.error] || (st.held ? _('Disconnected until the internet is back') : _('Ready'));
-	case 'searching': return WHY[st.error] ? `${WHY[st.error]} ${_('Looking again…')}` : _('Looking for a saved network…');
-	case 'connecting': return _('Connecting to %s…').format(st.ssid);
-	case 'active': return _('In use: %s').format(st.ssid) + (cur ? ` · ${usedText(cur)}` : '');
-	case 'limit': return _('Stopped: data limit reached');
+	case 'active': return [ 'on', _('Internet through %s').format(st.ssid), st.internet === false ? _('Your main connection is down. It switches back by itself.') : _('Connected by hand. Your main connection is working.') ];
+	case 'connecting': return [ 'busy', _('Connecting to %s…').format(st.ssid), _('Usually about 10 seconds.') ];
+	case 'searching': return [ 'busy', _('Looking for a saved network…'), WHY[st.error] || _('Your main connection is down. Turn your hotspot on.') ];
+	case 'limit': return [ 'bad', _('Data limit reached'), _('The backup stays off until the next period.') ];
+	case 'standby': return st.error ? [ 'bad', _('Not connected'), WHY[st.error] ]
+		: st.held ? [ '', _('Disconnected'), _('Stays off until the main connection has been back.') ]
+			: [ 'ok', _('Ready'), _('Your main connection is working.') ];
 	}
 
-	return _('Off');
+	return [ '', _('Off'), _('Turn it on to use a saved network when the internet is down.') ];
 }
 
+const bars = (signal) => {
+	const n = signal >= -55 ? 3 : signal >= -70 ? 2 : 1;
+
+	return E('span', { 'class': 'u-ll-bars', 'title': n == 3 ? _('Strong signal') : n == 2 ? _('Good signal') : _('Weak signal') },
+		[ 1, 2, 3 ].map((i) => E('i', { 'class': i <= n ? 'on' : '' })));
+};
+
 return baseclass.extend({
-	/* the Dashboard's line: hidden where the router cannot tell (cloud view) */
-	widget() {
+	/* the Dashboard's line: hidden where the router cannot tell (cloud view).
+	   moved(): the internet changed its way out */
+	widget(moved) {
 		const state = E('span', {}, [ '' ]);
-		const node = E('div', { 'class': 'u-kv', 'hidden': '' }, [
-			E('button', { 'type': 'button', 'class': 'u-link', 'click': () => this.open() }, [ _('Lifeline') ]), state ]);
+		const node = E('div', { 'class': 'u-kv', 'hidden': '' }, [ link(_('Lifeline'), '', () => this.open()), state ]);
+		let was = null;
 		const poll = () => callStatus().then((st) => {
-			const cur = (st.networks || []).filter((n) => n.id == st.id)[0];
+			const cur = current(st);
+			const on = st.phase == 'active';
 
 			node.hidden = false;
-			state.className = st.phase == 'active' ? (cur && nearLimit(cur) ? 'u-dwarn' : 'u-dok') : st.phase == 'limit' ? 'u-bad' : '';
-			dom.content(state, [ stateText(st) ]);
+			state.className = on ? (cur && nearLimit(cur) ? 'u-dwarn' : 'u-dok') : st.phase == 'limit' ? 'u-bad' : '';
+			dom.content(state, [ on ? [ st.ssid, cur ? ` · ${data.fmtBytes(cur.bytes)}` : '' ].join('') : headline(st)[1] ]);
+			if (was != null && was != on)
+				moved?.();
+			was = on;
 		}).catch(() => { node.hidden = true; });
 
-		data.poll(poll, 5);
+		data.poll(poll, 3);
 		poll();
 
 		return { node };
 	},
 
 	open() {
-		return Promise.all([ uci.load([ CONF, 'wireless' ]), set.useStyles() ]).then(() => callStatus().catch(() => ({ networks: [] }))).then((st) => {
-			cui.drawer(_('Zentra Lifeline'), (close) => this.panel(st, close));
+		return Promise.all([ uci.load([ CONF, 'wireless' ]), set.useStyles() ]).then(() => {
+			this.body = E('div', { 'class': 'u-ll' });
+			this.view = 'home';
+			ui.showModal(_('Zentra Lifeline'), [ this.body ], 'u-ll-modal');
+
+			return this.refresh().then(() => this.watch(this.body));
 		});
 	},
 
-	panel(st, close) {
+	/* the state again every other second, while this window is open */
+	watch(body) {
+		window.setTimeout(() => {
+			if (!body.isConnected || this.body != body)
+				return;
+			(this.view == 'home' ? this.refresh() : Promise.resolve()).then(() => this.watch(body));
+		}, 2000);
+	},
+
+	refresh() {
+		return Promise.all([ callStatus().catch(() => ({ phase: 'off', networks: [] })), callChanges().catch(() => ({})) ]).then(([ st, changes ]) => {
+			if (this.view != 'home')
+				return;
+
+			const seen = JSON.stringify([ st, changes ]);
+
+			/* nothing new: leave the window as it is, so nothing flickers */
+			if (seen != this.seen || !this.body.firstChild) {
+				this.seen = seen;
+				dom.content(this.body, this.home(st, changes));
+			}
+		});
+	},
+
+	show(view, nodes) {
+		this.view = view;
+		this.seen = null;
+		dom.content(this.body, nodes || []);
+		if (view == 'home')
+			this.refresh();
+	},
+
+	/* saved, then shown with its Apply button: nothing is in use before that */
+	stage() {
+		return uci.save().then(() => this.show('home'));
+	},
+
+	home(st, changes) {
 		const saved = uci.sections(CONF, 'network');
-		const live = (id) => (st.networks || []).filter((n) => n.id == id)[0];
-		const again = () => { close(); this.open(); };
-		const act = (p) => p.then(() => window.setTimeout(again, 6000));
-		/* a removal or a new order is a setting like the others: saved, then confirmed */
-		const stage = () => uci.save().then(again);
+		const enabled = uci.get(CONF, 'main', 'enabled') == '1';
+		const waiting = (changes[CONF] || []).length > 0;
+		const others = Object.keys(changes).filter((c) => c != CONF && changes[c].length).length > 0;
+		const [ tone, title, text ] = headline(st);
 
 		const rows = saved.map((s, i) => {
-			const n = live(s['.name']);
+			const n = (st.networks || []).filter((x) => x.id == s['.name'])[0];
 			const active = st.id == s['.name'] && (st.phase == 'active' || st.phase == 'connecting');
+			const full = n?.limit && n.bytes >= n.limit * 1000000;
+			const act = (p) => (ev) => { ev.target.disabled = true; p(); };
 
-			return E('div', { 'class': 'u-kv' }, [
-				E('span', {}, [ E('strong', {}, [ s.ssid || '?' ]), E('div', { 'class': 'u-muted' }, [ n ? usedText(n) : _('Waits under Unsaved Changes') ]) ]),
-				E('span', { 'class': 'button-row' }, [
-					!n ? '' : active ? E('button', { 'type': 'button', 'class': 'btn', 'click': (ev) => { ev.target.disabled = true; act(callDisconnect()); } }, [ _('Disconnect') ])
-						: E('button', { 'type': 'button', 'class': 'btn', 'click': (ev) => { ev.target.disabled = true; act(callConnect(s['.name'])); } },
-							[ n.limit && n.bytes >= n.limit * 1000000 ? _('Connect anyway') : _('Connect now') ]),
-					i ? E('button', { 'type': 'button', 'class': 'u-link', 'click': () => { uci.move(CONF, s['.name'], saved[i - 1]['.name'], false); stage(); } }, [ _('Move up') ]) : '',
-					E('button', { 'type': 'button', 'class': 'u-link u-bad', 'click': () => { uci.remove(CONF, s['.name']); stage(); } }, [ _('Remove') ])
+			return E('li', { 'class': active ? 'on' : '' }, [
+				E('div', { 'class': 'u-ll-net' }, [
+					E('strong', {}, [ s.ssid || '?' ]),
+					E('span', { 'class': n && nearLimit(n) ? 'u-dwarn' : 'u-muted' }, [ n ? usedText(n) : _('Not in use yet') ]),
+					n?.limit ? E('span', { 'class': 'u-ll-meter' }, [ E('i', { 'style': `width:${Math.min(100, n.bytes / (n.limit * 10000))}%` }) ]) : ''
+				]),
+				E('div', { 'class': 'u-ll-acts' }, [
+					!n ? '' : active ? button(_('Disconnect'), '', act(() => callDisconnect()))
+						: button(full ? _('Connect anyway') : _('Connect'), 'cbi-button-action', act(() => callConnect(s['.name']))),
+					E('span', {}, [
+						i ? link(_('Move up'), '', () => { uci.move(CONF, s['.name'], saved[i - 1]['.name'], false); this.stage(); }) : '',
+						link(_('Remove'), 'u-bad', () => { uci.remove(CONF, s['.name']); this.stage(); })
+					])
 				])
 			]);
 		});
 
-		const f = new set.Form();
-		const names = E('datalist', { 'id': 'u-lifeline-names' });
-		const found = {};
-		const scanMsg = E('span', { 'class': 'u-muted', 'role': 'status' });
-		const scanBtn = E('button', { 'type': 'button', 'class': 'btn', 'click': () => {
-			scanBtn.disabled = true;
-			dom.content(scanMsg, [ _('Looking…') ]);
-			/* as Settings > Internet searches, on every radio that is on */
-			Promise.all(wifiwan.radios().filter((r) => !r.disabled).map((r) => wifiwan.scan(r.name))).then((all) => {
-				all.flat().forEach((x) => {
-					if (x.enc && (!found[x.ssid] || x.signal > found[x.ssid].signal)) found[x.ssid] = x;
-				});
-
-				const l = Object.values(found);
-				dom.content(names, l.map((x) => E('option', { 'value': x.ssid }, [ `${x.band == '2g' ? '2.4' : String(x.band).replace('g', '')} GHz` ])));
-				dom.content(scanMsg, [ l.length ? _('%d networks found. Choose one in the name box.').format(l.length) : _('Nothing found. Is the hotspot on?') ]);
-			}, () => dom.content(scanMsg, [ _('The router could not search.') ])).finally(() => scanBtn.disabled = false);
-		} }, [ _('Search for networks') ]);
-
-		f.check('enabled', _('Lifeline'), uci.get(CONF, 'main', 'enabled') == '1', _('Use a saved network when the internet is down'), { toggle: true });
-
-		const full = saved.length >= MAX_NETWORKS;
-
-		if (!full) {
-			const name = f.input('ssid', _('Add a network: its name'), '', { trim: false, placeholder: _('Your hotspot\'s name'),
-				validate: (v) => v ? set.vSSID(v) : null });
-
-			name.ctl.setAttribute('list', 'u-lifeline-names');
-			f.input('key', _('Its password'), '', { password: true, trim: false,
-				help: _('Leave empty for a network without a password.'),
-				validate: (v, all) => all.ssid && v ? set.vPSK(v, 'psk2') : null });
-			f.input('limit', _('Data limit in GB (optional)'), '', { placeholder: _('No limit'),
-				validate: (v) => !v || (/^[0-9]{1,4}(\.[0-9]{1,2})?$/.test(v) && +v > 0) ? null : _('Enter a number such as 2 or 0.5.') });
-			f.select('period', _('The limit counts'), 'month', [ [ 'month', _('each month') ], [ 'day', _('each day') ] ]);
-		}
-
-		const editor = set.editor({ flat: true, form: f, back: again, saved: again, save: (v) => {
-			if (uci.get(CONF, 'main') == null)
-				uci.add(CONF, 'lifeline', 'main');
-			set.put(CONF, 'main', 'enabled', v.enabled ? '1' : '0');
-			if (v.ssid) {
-				const sid = uci.add(CONF, 'network');
-				const seen = found[v.ssid];
-
-				uci.set(CONF, sid, 'ssid', v.ssid);
-				uci.set(CONF, sid, 'encryption', !v.key ? 'none' : seen && seen.enc != 'none' ? seen.enc : 'psk2');
-				if (v.key) uci.set(CONF, sid, 'key', v.key);
-				if (v.limit) {
-					uci.set(CONF, sid, 'limit_mb', String(Math.round(+v.limit * 1000)));
-					uci.set(CONF, sid, 'period', v.period);
-				}
-			}
+		const toggle = E('input', { 'type': 'checkbox', 'class': 'u-toggle', 'role': 'switch', 'checked': enabled ? '' : null, 'change': (ev) => {
+			this.putEnabled(ev.target.checked);
+			this.stage();
 		} });
 
-		return E('div', {}, [
-			set.info(_('When the internet is down, the router joins a saved network in range and uses it until the main connection is back. Turn the hotspot on yourself; on an iPhone, keep the Personal Hotspot screen open while it connects.')),
-			E('div', { 'class': 'u-kv' }, [ E('span', {}, [ _('Now') ]), E('span', {}, [ stateText(st) ]) ]),
-			...rows,
-			full ? '' : E('div', { 'class': 'button-row' }, [ scanBtn, scanMsg ]),
-			names,
-			editor
+		return [
+			E('div', { 'class': `u-ll-state ${tone}` }, [ E('i'), E('div', {}, [ E('strong', {}, [ title ]), E('span', {}, [ text ]) ]) ]),
+			waiting ? E('div', { 'class': 'u-ll-apply' }, [
+				E('span', {}, [ others ? _('Saved, not in use yet. Applying also applies your other unsaved changes.') : _('Saved, not in use yet.') ]),
+				button(_('Apply now'), 'cbi-button-positive important', () => { ui.hideModal(); ui.changes.init().then(() => ui.changes.apply()); })
+			]) : '',
+			saved.length ? E('label', { 'class': 'u-ll-switch' }, [ E('span', {}, [ _('Switch automatically when the internet is down') ]), toggle ]) : '',
+			saved.length ? E('ul', { 'class': 'u-ll-list' }, [ ...rows ]) : E('p', { 'class': 'u-muted' }, [ _('Add your phone\'s hotspot or another WiFi. The router uses it when your internet is down.') ]),
+			saved.length < MAX_NETWORKS ? button(_('+ Add a network'), saved.length ? 'u-ll-add' : 'u-ll-add cbi-button-positive important', () => this.choose()) : '',
+			E('details', { 'class': 'u-ll-how' }, [
+				E('summary', {}, [ _('How it switches, and the front light') ]),
+				E('ul', {}, [
+					E('li', {}, [ _('To the backup: about 5 seconds after the cable is out, or 15 seconds after the internet stops answering. Joining takes about 10 seconds more.') ]),
+					E('li', {}, [ _('Back: when the main internet has worked for a minute without a break. A line that keeps failing has to prove itself longer, up to 5 minutes.') ]),
+					E('li', {}, [ _('Networks are tried from the top. One that cannot be joined is left for 5 minutes; one at its data limit is skipped.') ]),
+					E('li', {}, [ _('Front Internet light: green means your main internet works, pulsing red means Lifeline is in use, steady red means no internet.') ]),
+					E('li', {}, [ _('WiFi devices may drop for a few seconds at each switch. On an iPhone, keep the Personal Hotspot screen open while it connects.') ])
+				])
+			]),
+			E('div', { 'class': 'u-ll-foot' }, [ button(_('Close'), '', ui.hideModal) ])
+		];
+	},
+
+	putEnabled(on) {
+		if (uci.get(CONF, 'main') == null)
+			uci.add(CONF, 'lifeline', 'main');
+		set.put(CONF, 'main', 'enabled', on ? '1' : '0');
+	},
+
+	/* step 1: which network */
+	choose() {
+		const list = E('ul', { 'class': 'u-ll-pick' });
+		const msg = E('p', { 'class': 'spinning' }, [ _('Looking for networks. Turn your hotspot on…') ]);
+		const again = button(_('Search again'), '', () => this.choose());
+
+		this.show('choose', [
+			E('h5', {}, [ _('Choose a network') ]), msg, list,
+			E('div', { 'class': 'u-ll-foot' }, [ link(_('Type the name instead'), '', () => this.password(null)), again, button(_('Back'), '', () => this.show('home')) ])
 		]);
+		again.disabled = true;
+
+		/* as Settings > Internet searches, on every radio that is on */
+		Promise.all(wifiwan.radios().filter((r) => !r.disabled).map((r) => wifiwan.scan(r.name))).then((all) => {
+			const found = {};
+
+			all.flat().forEach((x) => {
+				if (x.enc && (!found[x.ssid] || x.signal > found[x.ssid].signal)) found[x.ssid] = x;
+			});
+
+			const nets = Object.values(found).sort((a, b) => b.signal - a.signal);
+
+			msg.classList.remove('spinning');
+			dom.content(msg, [ nets.length ? '' : _('Nothing found. Is the hotspot on?') ]);
+			dom.content(list, nets.map((x) => E('li', {}, [ E('button', { 'type': 'button', 'click': () => this.password(x) }, [
+				bars(x.signal), E('strong', {}, [ x.ssid ]),
+				E('span', { 'class': 'u-muted' }, [ `${String(x.band).replace('g', '').replace(/^2$/, '2.4')} GHz${x.enc == 'none' ? ` · ${_('Open')}` : ''}` ])
+			]) ])));
+		}, () => {
+			msg.classList.remove('spinning');
+			dom.content(msg, [ _('The router could not search.') ]);
+		}).finally(() => again.disabled = false);
+	},
+
+	/* step 2: its password, and a data limit if wanted. net: a found network, or null to type the name */
+	password(net) {
+		const f = new set.Form();
+		const open = net?.enc == 'none';
+
+		if (!net)
+			f.input('ssid', _('Network name'), '', { trim: false, validate: (v) => set.vSSID(v) });
+		if (!open)
+			f.input('key', _('Password'), '', { password: true, trim: false,
+				validate: (v) => !net && !v ? null : set.vPSK(v, net?.enc || 'psk2') });
+		f.input('limit', _('Data limit in GB (optional)'), '', { placeholder: _('No limit'),
+			validate: (v) => !v || (/^[0-9]{1,4}(\.[0-9]{1,2})?$/.test(v) && +v > 0) ? null : _('Enter a number such as 2 or 0.5.') });
+		f.select('period', _('The limit counts'), 'month', [ [ 'month', _('each month') ], [ 'day', _('each day') ] ]);
+
+		const save = () => {
+			if (!f.validate())
+				return;
+
+			const v = f.values();
+			const first = !uci.sections(CONF, 'network').length;
+			const sid = uci.add(CONF, 'network');
+
+			uci.set(CONF, sid, 'ssid', net ? net.ssid : v.ssid);
+			uci.set(CONF, sid, 'encryption', open || !v.key ? 'none' : net?.enc || 'psk2');
+			if (v.key) uci.set(CONF, sid, 'key', v.key);
+			if (v.limit) {
+				uci.set(CONF, sid, 'limit_mb', String(Math.round(+v.limit * 1000)));
+				uci.set(CONF, sid, 'period', v.period);
+			}
+			/* the first network is added to be used */
+			if (first) this.putEnabled(true);
+			this.stage();
+		};
+
+		this.show('password', [
+			E('h5', {}, [ net ? _('Join %s').format(net.ssid) : _('Add a network') ]),
+			f.node,
+			E('div', { 'class': 'u-ll-foot' }, [ button(_('Back'), '', () => this.choose()), button(_('Save'), 'cbi-button-positive important', save) ])
+		]);
+		f.node.querySelector('input')?.focus();
 	}
 });

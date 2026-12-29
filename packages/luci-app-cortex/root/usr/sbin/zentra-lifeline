@@ -231,7 +231,7 @@ function count(net, dev, t) {
 
 /* ---- the loop ---- */
 
-function write_status(cfg, state, t) {
+function write_status(cfg, state, t, l) {
 	const nets = map(cfg.networks, (n) => {
 		const u = ll.used(usage, n, t);
 
@@ -240,7 +240,9 @@ function write_status(cfg, state, t) {
 	const cur = filter(cfg.networks, (n) => n.id == state.net)[0];
 
 	fs.writefile(`${STATUS}.new`, sprintf('%J', { phase: state.phase, id: state.net, ssid: cur?.ssid ?? null, error: state.error,
-		internet: !state.down, manual: state.manual, held: state.held, networks: nets }));
+		/* for the provider lookup (cortex.isp) */
+		dev: state.phase == 'active' ? l?.dev ?? null : null, gateway: state.phase == 'active' ? l?.gateway ?? null : null,
+		internet: cfg.enabled ? !state.down : null, manual: state.manual, held: state.held, networks: nets }));
 	fs.rename(`${STATUS}.new`, STATUS);
 }
 
@@ -248,7 +250,7 @@ function write_status(cfg, state, t) {
 const waiting = () => fs.stat('/etc/zentra/apply/pending') || fs.stat('/var/run/zentra-apply/pending');
 
 function daemon() {
-	let state = ll.start_state(), pinged = -ll.PING_EVERY, station_dev = null;
+	let state = ll.start_state(), pinged = -ll.PING_EVERY, station_dev = null, lamp = null;
 
 	fs.mkdir(ll.RUN_DIR, 0700);
 	sta_down();
@@ -260,8 +262,7 @@ function daemon() {
 
 			if (cfg.enabled && now() - pinged >= ll.PING_EVERY) {
 				pinged = now();
-				/* a connection with no link at all needs no probe */
-				state = ll.ping_result(state, probe(wans), now());
+				state = ll.ping_result(state, probe(wans), now(), length(wans) > 0);
 			}
 
 			station_dev = station();
@@ -322,7 +323,15 @@ function daemon() {
 			}
 
 			save_usage(false);
-			write_status(cfg, state, t);
+			write_status(cfg, state, t, l);
+
+			/* the front light follows at once */
+			const shown = `${state.phase == 'active'} ${state.down}`;
+
+			if (shown != lamp) {
+				lamp = shown;
+				ubus.call('service', 'signal', { name: 'cortex-led', signal: 1 });
+			}
 		}
 		catch (e) {
 			log(`${e.message ?? e}`);
