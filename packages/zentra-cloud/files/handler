@@ -1,8 +1,9 @@
 #!/usr/bin/ucode -S
 // One request from the cloud on standard input, one reply on standard output.
-// What may be asked is in cloud.uc; this file only does it on the router.
-// The link also calls it to connect ("hello") and to note "up", and how an
-// attempt or a connection ended: "down", "refused" or "busy".
+// What may be asked is in cloud.uc and manage.uc; this file only does it on the
+// router. The link also calls it to connect ("hello") and to note "up", and how
+// an attempt or a connection ended: "down", "refused" or "busy". The service
+// calls it with "drop" when the router leaves Manage.
 'use strict';
 
 import * as fs from 'fs';
@@ -11,9 +12,14 @@ import { cursor } from 'uci';
 import { handle, SESSION_STAND_IN, TOKEN_STAND_IN } from 'zentra.cloud';
 import { secretValue, userName } from 'zentra.redact';
 import * as identity from 'zentra.identity';
+import { GRANTS } from 'zentra.manage';
+import { create as safeapply, router_env } from 'cortex.safeapply';
 import { DIR as OVPN_DIR } from 'cortex.ovpn';
 
 const RUN = '/var/run/zentra-cloud';
+/* the two sessions, and the safe apply armed from the cloud */
+const SESSION = { view: `${RUN}/session`, manage: `${RUN}/manage` };
+const ARMED = `${RUN}/armed`;
 const DOCROOT = '/www';
 const FILE_MAX = 600 * 1024, REPLY_MAX = 960 * 1024;
 const TYPES = { js: 'application/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', gif: 'image/gif',
@@ -24,10 +30,12 @@ const KEY_OPEN = /^<(key|tls-auth|tls-crypt|tls-crypt-v2|secret|pkcs12|auth-user
 
 const conn = connect();
 const uci = cursor();
-let session, secrets;
+const sessions = {};
+let secrets;
 
-/* a session of its own that may read and nothing else */
-function create_session() {
+/* a session of its own that may read; the managing one may make the changes of
+   manage.uc besides */
+function create_session(managing) {
 	const sid = conn.call('session', 'create', { timeout: 3600 })?.ubus_rpc_session;
 
 	if (!sid)
@@ -64,32 +72,62 @@ function create_session() {
 		}
 	}
 
+	if (managing)
+		for (let g in GRANTS)
+			grant(g[0], g[1]);
+
 	conn.call('session', 'set', { ubus_rpc_session: sid, values: { username: 'root', token: identity.random(16) } });
 
 	return sid;
 }
 
-function view_session() {
-	if (session)
-		return session;
+function write_private(path, text) {
+	fs.mkdir(RUN, 0700);
 
-	const path = `${RUN}/session`, sid = trim(fs.readfile(path) ?? '');
+	const f = fs.open(path, 'w', 0600);
+	const done = f?.write(text) == length(text);
+
+	f?.close();
+
+	return done;
+}
+
+/* kind: view or manage */
+function session(kind) {
+	if (sessions[kind])
+		return sessions[kind];
+
+	const sid = trim(fs.readfile(SESSION[kind]) ?? '');
 
 	/* asking also keeps it alive */
 	if (length(sid) == 32 && conn.call('session', 'get', { ubus_rpc_session: sid })?.values?.token)
-		return session = sid;
+		return sessions[kind] = sid;
 
-	session = create_session();
-	if (session) {
-		fs.mkdir(RUN, 0700);
+	/* a new one has nothing staged: rpcd keeps changes by session */
+	const made = create_session(kind == 'manage');
 
-		const f = fs.open(path, 'w', 0600);
+	if (made && write_private(SESSION[kind], made))
+		sessions[kind] = made;
 
-		f?.write(session);
-		f?.close();
-	}
+	return sessions[kind];
+}
 
-	return session;
+const view_session = () => session('view');
+const session_of = (managing) => session(managing ? 'manage' : 'view');
+
+/* end the managing session, and with it what it staged */
+function discard() {
+	const sid = trim(fs.readfile(SESSION.manage) ?? '');
+
+	if (length(sid) == 32)
+		conn.call('session', 'destroy', { ubus_rpc_session: sid });
+	fs.unlink(SESSION.manage);
+	delete sessions.manage;
+}
+
+function drop() {
+	discard();
+	fs.unlink(ARMED);
 }
 
 /* every secret the router has stored, to be masked wherever it shows up */
@@ -149,7 +187,8 @@ function stored_secrets() {
 	add(fs.readfile(identity.paths(identity.system()).key));
 	add(fs.readfile(identity.paths(identity.system()).shared));
 	add(identity.claim(identity.system())?.code);
-	add(session);
+	for (let kind in [ 'view', 'manage' ])
+		add(sessions[kind] ?? fs.readfile(SESSION[kind]));
 
 	/* the longest first, so a secret holding another is masked whole */
 	secrets = sort(keys(found), (a, b) => length(b) - length(a));
@@ -223,22 +262,45 @@ function live() {
 	return { t: s?.t, d: s?.d, c };
 }
 
+const apply_state = () => safeapply(router_env(conn));
+
 const io = {
 	mode: () => uci.get('zentra-cloud', 'main', 'mode') ?? 'off',
-	access: (scope, object, fn) => !!view_session() && conn.call('session', 'access',
-		{ ubus_rpc_session: session, scope, object, 'function': fn })?.access === true,
-	call: (object, method, args) => {
-		if (!view_session())
+	access: (scope, object, fn, managing) => {
+		const sid = session_of(managing);
+
+		return !!sid && conn.call('session', 'access', { ubus_rpc_session: sid, scope, object, 'function': fn })?.access === true;
+	},
+	call: (object, method, args, managing) => {
+		const sid = session_of(managing);
+
+		if (!sid)
 			return { code: 6 };
 
 		conn.error();
 
-		const data = conn.call(object, method, { ...args, ubus_rpc_session: session });
+		const data = conn.call(object, method, { ...args, ubus_rpc_session: sid });
 
 		return { code: conn.error(true) ?? 0, data };
 	},
 	secrets: stored_secrets,
-	page, file, live
+	page, file, live,
+
+	/* manage.uc: the safe apply armed from here */
+	drop, discard,
+	managed: () => {
+		try { return json(fs.readfile(ARMED) ?? 'null'); }
+		catch (e) { return null; }
+	},
+	remember: (record) => record ? write_private(ARMED, sprintf('%J', record)) : !!fs.unlink(ARMED),
+	pending: () => {
+		const sa = apply_state(), p = sa.pending();
+
+		return p ? { token: p.state.token, configs: sa.covers(p.state.token) ?? [] } : null;
+	},
+	uptime: () => clock(true)[0],
+	since: () => identity.since(identity.system()),
+	confirm: (token, changed, since) => apply_state().confirm_link(token, changed, since)
 };
 
 const router = identity.system();
@@ -258,6 +320,10 @@ case 'up':
 	identity.up(router);
 	exit(0);
 
+case 'drop':
+	drop();
+	exit(0);
+
 case 'down':
 case 'refused':
 case 'busy':
@@ -274,10 +340,17 @@ if (told != null)
 const reply = handle(message, io);
 
 if (reply) {
+	/* for the link, not the cloud: connect anew once this answer is out */
+	const renew = reply.renew;
+
+	delete reply.renew;
+
 	let out = sprintf('%J', reply);
 
 	if (length(out) > REPLY_MAX)
 		out = sprintf('%J', { id: reply.id, status: 502 });
 
 	print(out);
+	if (renew)
+		exit(identity.RENEW);
 }

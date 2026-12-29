@@ -6,16 +6,18 @@ h=${UCODE_HOST:-/root/hx21/host}
 t=$(mktemp -d)
 mkdir "$t/zentra"
 trap 'rm -rf "${t:?}"' EXIT
-cp "$here"/../files/cloud.uc "$here"/../files/redact.uc "$here"/../files/identity.uc "$t/zentra/"
+cp "$here"/../files/cloud.uc "$here"/../files/manage.uc "$here"/../files/redact.uc "$here"/../files/identity.uc "$t/zentra/"
 u() { LD_LIBRARY_PATH="$h/lib" "$h/bin/ucode" -L "$h/lib/ucode" -L "$t" "$@"; }
 u "$here/test.uc"
+u "$here/manage.uc"
 u "$here/identity.uc" "$t"
 
 # programs that need router-only modules: at least they compile
 printf 'export function connect() {}; export function cursor() {};\n' > "$t/ubus.uc"
 cp "$t/ubus.uc" "$t/uci.uc"
 mkdir "$t/cortex"
-cp "$here/../../luci-app-cortex/root/usr/share/ucode/cortex/ovpn.uc" "$t/cortex/"
+cp "$here/../../luci-app-cortex/root/usr/share/ucode/cortex/ovpn.uc" \
+	"$here/../../luci-app-cortex/root/usr/share/ucode/cortex/safeapply.uc" "$t/cortex/"
 for f in handler rpcd.uc; do u -S -L "$here/../../cortex-common/files/lib" -c -o /dev/null "$here/../files/$f"; done
 sh -n "$here/../files/init"
 

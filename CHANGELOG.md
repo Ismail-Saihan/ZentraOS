@@ -3,6 +3,15 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
+## 2.9 - 2026-12-29
+
+### New
+- ZentraOS Cloud has a Manage choice under Settings > System > Access. From the cloud you can then change the name, password and on/off of your WiFi networks, set speed limits for devices and restart the router. Everything else stays view only. It is off unless you choose it, and the cloud account needs two-step sign-in.
+- A change made from the cloud is kept only when the router connects to the cloud again after it. Otherwise the settings from before come back by themselves.
+
+### Security
+- A value with several lines in a speed limit's device address could run commands on the router. The address is now checked as a whole.
+
 ## 2.7 - 2026-12-29
 
 ### New

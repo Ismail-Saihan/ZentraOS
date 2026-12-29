@@ -920,8 +920,9 @@ return view.extend({
 
 			uci.set('cortex-limit', sid, 'mac', c.mac);
 			uci.set('cortex-limit', sid, 'name', String(c.display).slice(0, 40));
-			uci.set('cortex-limit', sid, 'down', down || null);
-			uci.set('cortex-limit', sid, 'up', up || null);
+			/* "010" would be read as octal by the script that sets the limit */
+			uci.set('cortex-limit', sid, 'down', down ? String(+down) : null);
+			uci.set('cortex-limit', sid, 'up', up ? String(+up) : null);
 
 			return stage(_('Speed limit saved.'));
 		};

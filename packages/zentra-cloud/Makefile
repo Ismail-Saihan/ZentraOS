@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=zentra-cloud
-PKG_VERSION:=0.3
+PKG_VERSION:=0.4
 PKG_RELEASE:=1
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
 
@@ -10,7 +10,7 @@ include $(INCLUDE_DIR)/package.mk
 define Package/zentra-cloud
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=ZentraOS Cloud connector (view only)
+  TITLE:=ZentraOS Cloud connector
   DEPENDS:=+libwebsockets-mbedtls +ca-bundle +ucode +ucode-mod-fs +ucode-mod-ubus +ucode-mod-uci +rpcd +rpcd-mod-ucode +luci-app-cortex
 endef
 
@@ -32,7 +32,7 @@ define Package/zentra-cloud/install
 		$(1)/usr/share/rpcd/ucode $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/zentra-cloud-link $(1)/usr/sbin/
 	$(INSTALL_BIN) ./files/handler $(1)/usr/libexec/zentra-cloud-rpc
-	$(INSTALL_DATA) ./files/cloud.uc ./files/redact.uc ./files/identity.uc $(1)/usr/share/ucode/zentra/
+	$(INSTALL_DATA) ./files/cloud.uc ./files/manage.uc ./files/redact.uc ./files/identity.uc $(1)/usr/share/ucode/zentra/
 	$(INSTALL_DATA) ./files/rpcd.uc $(1)/usr/share/rpcd/ucode/zentra-cloud.uc
 	$(INSTALL_DATA) ./files/acl.json $(1)/usr/share/rpcd/acl.d/zentra-cloud.json
 	$(INSTALL_BIN) ./files/init $(1)/etc/init.d/zentra-cloud

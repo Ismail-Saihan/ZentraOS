@@ -12,7 +12,7 @@
  * keys, and how this web page is reached. Password and keys apply at once,
  * the rest is staged. When the port or scheme of this page changes, safe
  * apply follows to the new address and goes back if it does not open.
- * ZentraOS Cloud (the zentra-cloud package): the switch is staged; the state
+ * ZentraOS Cloud (the zentra-cloud package): Off, View only or Manage is staged; the state
  * and the code that adds the router to an account come from the router.
  * Licensed to the public under the Apache License 2.0.
  */
@@ -24,7 +24,7 @@ const HOURS = [ 900, 1800, 3600, 14400, 43200, 86400 ];
 const callCloud = rpc.declare({ object: 'zentra.cloud', method: 'status', expect: { '': {} }, reject: true });
 const callOwnKey = rpc.declare({ object: 'zentra.cloud', method: 'own_key', expect: { '': {} }, reject: true });
 const callSharedKey = rpc.declare({ object: 'zentra.cloud', method: 'shared_key', expect: { '': {} }, reject: true });
-const CLOUD_MODE = { off: _('Off'), view: _('View only') };
+const CLOUD_MODE = { off: _('Off'), view: _('View only'), manage: _('Manage') };
 const CLOUD_STATE = { off: _('Off'), setup: _('No server address yet'), connecting: _('Not connected. The router keeps trying.'),
 	refused: _('The server does not accept this router. It tries again in a few minutes.'),
 	busy: _('The server asks to wait. The router tries again in a few minutes.') };
@@ -67,7 +67,7 @@ return view.extend({
 
 		const { s, e } = this.cloudNow;
 		const box = (nodes) => set.box(_('ZentraOS Cloud'), 'globe', nodes);
-		const help = sys.help(_('See this router\'s pages from anywhere through a cloud server. View only: nothing can be changed from there.'));
+		const help = sys.help(_('See this router\'s pages from anywhere through a cloud server. With View only nothing can be changed from there.'));
 
 		if (!s) {
 			/* without the zentra-cloud package there is nothing to set */
@@ -83,6 +83,9 @@ return view.extend({
 		const f = new set.Form();
 
 		f.radios('mode', _('Cloud Access'), main.mode || s.modes[0], s.modes.map((m) => [ m, CLOUD_MODE[m] || m ]));
+		if (s.modes.indexOf('manage') >= 0)
+			f.text('', _('Manage lets your cloud account change three things: the name, password and on/off of the WiFi networks you have, speed limits for devices, and restarting the router. Everything else stays view only. The account needs two-step sign-in. Whoever controls the cloud server can make these changes too.'),
+				{ show: (v) => v.mode == 'manage' });
 		f.input('host', _('Server Address'), main.host || '', { show: (v) => v.mode != 'off', placeholder: 'cloud.example.net',
 			help: _('The name of the cloud server, without https://.'),
 			validate: (v) => v && v.split('.').every((p) => set.HOST.test(p)) ? null : _('Enter a server name, e.g. cloud.example.net.') });

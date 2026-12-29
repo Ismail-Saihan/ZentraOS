@@ -64,7 +64,19 @@ identity.up(env);
 eq('off', [ identity.status(env, { mode: 'off', host: 'cloud.example.net' }).state, identity.status(env, {}).state ], [ 'off', 'off' ]);
 eq('off: no code', identity.status(env, {}).claim, null);
 eq('no address', identity.status(env, { mode: 'view', host: '' }).state, 'setup');
-eq('the choices', s.modes, [ 'off', 'view' ]);
+eq('the choices', s.modes, [ 'off', 'view', 'manage' ]);
+eq('manage is a mode', identity.status(env, { mode: 'manage', host: 'cloud.example.net' }).state, 'connected');
+
+/* when the connection in force was begun, on the steady clock */
+let up = 500;
+env.uptime = () => up;
+identity.hello(env);
+up = 530;
+identity.up(env);
+eq('begun before it was up', identity.since(env), 500);
+identity.down(env);
+eq('gone with the connection', identity.since(env), null);
+delete env.uptime;
 
 /* adopted and released */
 eq('released while waiting: nothing to do', identity.told(env, '{"op":"released"}'), 0);

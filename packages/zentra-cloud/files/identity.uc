@@ -5,13 +5,13 @@
 
 import * as fs from 'fs';
 
-export const MODES = [ 'off', 'view' ];
+export const MODES = [ 'off', 'view', 'manage' ];
 /* without look-alikes: no I, L, O, 0 or 1 */
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const CODE_LENGTH = 8;
 export const CODE_SECONDS = 30 * 60;
 /* exit status of the handler, read by link.c */
-export const RECONNECT = 3, ADOPTED = 4;
+export const RECONNECT = 3, ADOPTED = 4, RENEW = 5;
 /* the rpcd access group of the cloud setting: never granted to the cloud */
 export const ACL = 'zentra-cloud';
 
@@ -45,14 +45,14 @@ export function system() {
 	return {
 		etc: '/etc', run: '/var/run/zentra-cloud',
 		model: read('/tmp/sysinfo/model'), name: read('/proc/sys/kernel/hostname'),
-		now: time
+		now: time, uptime: () => clock(true)[0]
 	};
 };
 
 export function paths(env) {
 	return {
 		key: `${env.etc}/zentra-cloud.key`, id: `${env.etc}/zentra-cloud.id`, adopted: `${env.etc}/zentra-cloud.adopted`,
-		claim: `${env.run}/claim`, state: `${env.run}/state`, accounts: `${env.run}/accounts`,
+		claim: `${env.run}/claim`, state: `${env.run}/state`, accounts: `${env.run}/accounts`, since: `${env.run}/since`,
 		/* the shared key given up, kept until the router is on an account */
 		shared: `${env.etc}/zentra-cloud.key.shared`
 	};
@@ -141,9 +141,16 @@ function state(env, value) {
 }
 
 export function up(env) { return state(env, 'connected'); };
+/* when the connection in force was begun (before its TCP handshake), or null */
+export function since(env) {
+	const t = read(paths(env).since);
+
+	return t ? +t : null;
+};
 /* why: "refused" or "busy" when the server would not let the router in */
 export function down(env, why) {
 	fs.unlink(paths(env).accounts);
+	fs.unlink(paths(env).since);
 
 	return state(env, why in FAILED ? why : 'connecting');
 };
@@ -153,6 +160,9 @@ export function hello(env) {
 	fs.mkdir(env.run, 0700);
 	/* what the server said last time says nothing about this connection */
 	fs.unlink(paths(env).accounts);
+	/* safe apply counts a proof only over a connection begun after the change */
+	if (env.uptime)
+		write(paths(env).since, `${env.uptime()}`);
 
 	const who = credentials(env);
 

@@ -78,6 +78,25 @@ eq(sa.mark(), [ 4000, 4001 ], 'the connections from before');
 ports = [ 4000, 4001, 5000 ];
 eq([ sa.confirm(T1, 4000), sa.confirm(T1, null), !!sa.pending() ], [ { ok: false, again: true }, { ok: false, again: true }, true ], 'an old connection does not confirm');
 eq(sa.confirm(T1, 5000), { ok: true }, 'a new one does');
+
+/* the cloud link has no browser port: its connection must be begun after the change */
+sa = fresh();
+arm(sa);
+eq(sa.covers(T1), [ 'network' ], 'what the copy covers');
+eq(sa.covers(T2), null, 'for its token only');
+now += 3;
+const changed = now;
+eq(sa.confirm_link(T1, changed, changed + 100), { ok: false, wait: SETTLE }, 'no proof before the change settled');
+now += SETTLE;
+eq([ sa.confirm_link(T2, changed, now), sa.confirm_link(T1, changed, changed + SETTLE - 1), sa.confirm_link(T1, changed, null) ],
+	[ { ok: false }, { ok: false, again: true }, { ok: false, again: true } ], 'a wrong token, an older connection, none');
+eq(sa.confirm_link(T1, changed, changed + SETTLE), { ok: true }, 'a connection begun after it');
+eq([ sa.pending(), sa.covers(T1) ], [ null, null ], 'and it is over');
+sa = fresh();
+arm(sa);
+eq(sa.confirm_link(T1, 0, now + SETTLE - 1), { ok: false, wait: SETTLE }, 'never before the arm settled either');
+now += 90;
+eq([ sa.confirm_link(T1, 100, now), net() ], [ { ok: false }, 'old net\n' ], 'too late');
 arm(sa, { token: T2 });
 now += SETTLE;
 eq([ sa.confirm(T2, 5000), sa.confirm(T2, 5001) ], [ { ok: false, again: true }, { ok: true } ], 'each change has its own list, also when the watcher did not make it');

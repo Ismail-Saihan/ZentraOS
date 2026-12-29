@@ -28,6 +28,8 @@
 /* the handler's exit status (identity.uc) */
 #define EXIT_RECONNECT 3
 #define EXIT_ADOPTED 4
+/* send the answer, then connect anew */
+#define EXIT_RENEW 5
 /* only a test build talks to another port or trusts another certificate */
 #ifndef ZC_PORT
 #define ZC_PORT 443
@@ -40,6 +42,8 @@ static const char *handler;
 static char greeting[2048];
 static struct { char *name, *value; } header[HEADERS];
 static int headers, again;
+/* close once the answer in out has left */
+static int renew;
 /* the HTTP status of a connection that was not let in */
 static unsigned int refusal;
 /* when to connect again with a new code, on the steady clock; 0: never */
@@ -177,6 +181,7 @@ static int callback(struct lws *wsi, enum lws_callback_reasons reason, void *use
 		up = 1;
 		heard = time(NULL);
 		in_len = out_len = 0;
+		renew = 0;
 		lwsl_user("connected\n");
 		note("up");
 		pinged = now();
@@ -217,8 +222,11 @@ static int callback(struct lws *wsi, enum lws_callback_reasons reason, void *use
 			case EXIT_ADOPTED:
 				deadline = 0;
 				break;
+			case EXIT_RENEW:
+				renew = 1;
+				break;
 			}
-			if (out_len)
+			if (out_len || renew)
 				lws_callback_on_writable(wsi);
 			else
 				lws_rx_flow_control(wsi, 1);
@@ -229,9 +237,17 @@ static int callback(struct lws *wsi, enum lws_callback_reasons reason, void *use
 			if (lws_write(wsi, out + LWS_PRE, out_len, LWS_WRITE_TEXT) < (int)out_len)
 				return -1;
 			out_len = 0;
+			if (renew) {
+				/* this is called again once nothing is left to send */
+				lws_callback_on_writable(wsi);
+				break;
+			}
 			lws_rx_flow_control(wsi, 1);
 			if (want_ping)
 				lws_callback_on_writable(wsi);
+		} else if (renew) {
+			again = 1;
+			return -1;
 		} else if (want_ping) {
 			unsigned char ping[LWS_PRE + 4];
 

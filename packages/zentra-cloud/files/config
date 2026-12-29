@@ -1,5 +1,6 @@
 config cloud 'main'
 	# off: not connected. view: the owner may look from the cloud, nothing more.
+	# manage: besides, change WiFi name, password and on/off, speed limits, restart.
 	option mode 'off'
 	# the cloud server this router reports to; empty: none
 	option host ''

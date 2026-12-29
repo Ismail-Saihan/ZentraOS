@@ -1,10 +1,12 @@
-// What the ZentraOS Cloud may ask this router, and nothing else. View only:
-// the router's own pages, the files under /luci-static, and the calls those
-// pages make to read. Whatever is not listed here is never made, a listed
-// call gets only the listed arguments, and every answer passes redact.uc.
+// What the ZentraOS Cloud may ask this router, and nothing else. View: the
+// router's own pages, the files under /luci-static, and the calls those pages
+// make to read. Manage (the router's setting and the relay's mark, both): the
+// few changes of manage.uc besides. Whatever is not listed is never made, a
+// listed call gets only the listed arguments, and every answer passes redact.uc.
 'use strict';
 
 import * as redact from 'zentra.redact';
+import * as manage from 'zentra.manage';
 
 export const VIEW_ONLY = 'View only from the cloud';
 /* what stands for the session in the pages: the real one stays here */
@@ -15,8 +17,7 @@ const EXEC_MAX = 256 * 1024;
 
 /* One line of text. Every check below begins with it: an older ucode lets ^ and $
    match at each line, and what passes a check may reach a shell. */
-const CONTROL = /[[:cntrl:]]/;
-const plain = (v) => type(v) == 'string' && !match(v, CONTROL);
+const plain = manage.plain;
 
 /* argument rules; an argument without its own rule is dropped */
 const WORD = /^[A-Za-z0-9_.-]{1,64}$/;
@@ -142,8 +143,8 @@ export function pagePath(p) {
 /* calls that change something: these are told so; other unknown calls are only refused */
 const CHANGES = /^(uci (add|set|delete|order|rename|revert|apply|confirm|rollback|commit)|file (write|remove|exec)|system (reboot|sysupgrade)|luci (setPassword|setLocaltime|setInitAction|setBlockDetect)|luci\..* (set.*|generate.*|getPublicAndPrivateKeyFromPrivate)|iwinfo scan|hostapd\..* .*|rc init|service (set|delete|signal)|cortex\..* (apply|dismiss|optimize|set.*|start|cancel|refresh|upstream6)|zentra\..* (arm|undo|dismiss|check|skip|install|threat_action|threat_search|threat_lists_set|service|ssh_key_add|ssh_key_remove|new_cert|diag_start|diag_stop|image_check|image_flash|backup_check|backup_restore|factory_reset|discard|store|server_keys|person_keys|person_file|reconnect|own_key|shared_key|ddns_save|ddns_remove|ddns_update|ddns_clear|upnp_remove|connection))$/;
 
-const refused = (object, method) => match(`${object} ${method}`, CHANGES) != null
-	? { error: { code: -32000, message: VIEW_ONLY } }
+const refused = (object, method, managing) => match(`${object} ${method}`, CHANGES) != null
+	? { error: { code: -32000, message: managing ? manage.REFUSED : VIEW_ONLY } }
 	: { result: [ 6 ] };
 
 /* the arguments to pass on, or null when this call is not one to make */
@@ -206,7 +207,7 @@ function scrub(object, method, args, data, secrets) {
 }
 
 /* one call of a batch -> { result } or { error } */
-function one(m, io) {
+function one(m, io, managing) {
 	if (m?.method == 'list')
 		return { result: {} };
 	if (m?.method != 'call' || type(m.params) != 'array' || type(m.params[1]) != 'string' || type(m.params[2]) != 'string')
@@ -214,36 +215,48 @@ function one(m, io) {
 
 	const object = m.params[1], method = m.params[2], given = type(m.params[3]) == 'object' ? m.params[3] : {};
 
-	/* what may I do: answered for the view-only session */
+	/* what may I do: answered for the session in use */
 	if (object == 'session' && method == 'access')
 		return { result: [ 0, { access: type(given.scope) == 'string' && type(given.object) == 'string' &&
-			type(given['function']) == 'string' && io.access(given.scope, given.object, given['function']) } ] };
+			type(given['function']) == 'string' && io.access(given.scope, given.object, given['function'], managing) } ] };
+
+	const changed = managing ? manage.call(object, method, given, io) : null;
+
+	if (changed)
+		return changed;
 
 	if (!(`${object} ${method}` in READ))
-		return refused(object, method);
+		return refused(object, method, managing);
 
 	const args = arguments_for(object, method, given);
 
 	/* a listed call asking for more than is listed */
-	if (args == null || !io.access('ubus', object, method))
+	if (args == null || !io.access('ubus', object, method, managing))
 		return object == 'file' && method == 'exec' ? { error: { code: -32000, message: VIEW_ONLY } } : { result: [ 6 ] };
 
-	/* nothing is ever staged from here */
+	/* nothing is staged without the mark */
 	if (object == 'uci' && method == 'changes')
 		return { result: [ 0, { changes: {} } ] };
 
-	const r = io.call(object, method, args);
+	const r = io.call(object, method, args, managing);
 
 	if (r.code != 0)
 		return { result: [ r.code ] };
 	if (r.data == null)
 		return { result: [ 0 ] };
 
-	return { result: [ 0, scrub(object, method, args, r.data, io.secrets()) ] };
+	const data = scrub(object, method, args, r.data, io.secrets());
+
+	/* the page confirms what it armed: that token, and no other */
+	if (managing && object == 'zentra.net' && method == 'status' && data.pending &&
+			io.managed()?.token === r.data.pending?.token)
+		data.pending.token = r.data.pending.token;
+
+	return { result: [ 0, data ] };
 }
 
-export function rpc(batch, io) {
-	const reply = (m) => ({ jsonrpc: '2.0', id: m?.id ?? null, ...one(m, io) });
+export function rpc(batch, io, managing) {
+	const reply = (m) => ({ jsonrpc: '2.0', id: m?.id ?? null, ...one(m, io, managing) });
 
 	if (type(batch) == 'object')
 		return reply(batch);
@@ -253,8 +266,17 @@ export function rpc(batch, io) {
 	return null;
 };
 
-function answer(m, io) {
+function answer(m, io, mode) {
+	/* the router's setting and the relay's mark: both */
+	const managing = mode == 'manage' && m.manage === true;
+
 	switch (m.op) {
+	case 'apply':
+		return managing ? manage.apply(io) : { status: 403 };
+
+	case 'confirm':
+		return managing ? manage.confirm(m.token, io) : { status: 403 };
+
 	case 'static':
 		if (!staticPath(m.path))
 			return { status: 404 };
@@ -272,10 +294,11 @@ function answer(m, io) {
 
 		/* a user name such as "status" must not rewrite the page's own program */
 		return { status: page.status, type: page.type,
-			body: redact.text(page.body, filter(io.secrets(), (s) => type(s) == 'string')) };
+			body: redact.text(page.body, filter(io.secrets(), (s) => type(s) == 'string')),
+			...(mode == 'manage' ? { manage: true } : {}) };
 
 	case 'rpc':
-		const out = rpc(m.batch, io);
+		const out = rpc(m.batch, io, managing);
 
 		return out == null ? { status: 400 } : { status: 200, type: 'application/json', body: sprintf('%J', out) };
 
@@ -321,8 +344,13 @@ export function handle(message, io) {
 
 	if (type(m) != 'object' || type(m.id) != 'string' || length(m.id) > 64 || type(m.op) != 'string')
 		return null;
-	if (io.mode() != 'view')
+	const mode = io.mode();
+
+	/* out of Manage: what was staged from the cloud is gone */
+	if (mode != 'manage')
+		io.drop?.();
+	if (mode != 'view' && mode != 'manage')
 		return { id: m.id, status: 403, off: true };
 
-	return { id: m.id, ...answer(m, io) };
+	return { id: m.id, ...answer(m, io, mode) };
 };

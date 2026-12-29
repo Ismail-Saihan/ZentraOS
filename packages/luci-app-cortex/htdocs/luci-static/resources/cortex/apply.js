@@ -30,6 +30,8 @@ const callUndo = rpc.declare({ object: 'zentra.net', method: 'undo', params: [ '
 const callDismiss = rpc.declare({ object: 'zentra.net', method: 'dismiss', expect: { '': {} } });
 const callChanges = rpc.declare({ object: 'uci', method: 'changes', expect: { changes: {} } });
 
+/* set by the ZentraOS Cloud on the pages it shows: may they change settings? */
+const fromCloud = () => window.zcManage === true;
 const CONFIRM = '/cgi-bin/zentra-confirm';
 /* longer than the web server keeps an idle connection (http_keepalive, 20 s) */
 const IDLE = 22;
@@ -343,7 +345,9 @@ return baseclass.extend({
 			return false;
 		}
 
-		const p = plan(was, { addresses: addresses(), web: web() }, window.location);
+		/* nothing the cloud may change moves the router, and its address there is not the router's */
+		const p = fromCloud() ? { changed: [], net: null, targets: [], lost: false }
+			: plan(was, { addresses: addresses(), web: web() }, window.location);
 		const bad = p.changed.flatMap((n) => addresses()[n].map((a) => checkAddress(a, neighbours(n, ifaces))).filter(Boolean).map((m) => `${data.netLabel(n)}: ${m}`));
 
 		if (bad.length) {
@@ -380,7 +384,8 @@ return baseclass.extend({
 		if (r?.status >= 400) {
 			await callUndo(a.token).catch(() => null);
 			ui.changes.displayStatus(false);
-			say(_('The changes were not applied'), [ _('The router refused them and kept its settings.') ]);
+			say(_('The changes were not applied'), [ fromCloud() && r.status == 403 ? _('This cannot be changed from the cloud.')
+				: _('The router refused them and kept its settings.') ]);
 
 			return false;
 		}
@@ -510,8 +515,9 @@ return baseclass.extend({
 		ui.showModal(_('Unsaved Changes'), [
 			rows.length ? E('p', {}, [ _('Saved, but not in use yet:') ]) : E('p', {}, [ _('There are no changes to apply') ]),
 			E('ul', {}, rows.map((c) => E('li', {}, [ (changes[c].length == 1 ? _('%s: %d change') : _('%s: %d changes')).format(AREA[c] || c, changes[c].length) ]))),
+			rows.length && fromCloud() ? E('p', { 'class': 'u-muted' }, [ _('Changes cannot be discarded from the cloud. They are dropped when the cloud session ends.') ]) : '',
 			buttons([ button(_('Close'), '', ui.hideModal) ].concat(rows.length ? [
-				button(_('Discard'), 'cbi-button-negative', () => { ui.hideModal(); ui.changes.revert(); }),
+				fromCloud() ? '' : button(_('Discard'), 'cbi-button-negative', () => { ui.hideModal(); ui.changes.revert(); }),
 				button(_('Apply Changes'), 'cbi-button-positive important', () => { ui.hideModal(); this.run(); }) ] : []))
 		]);
 	},

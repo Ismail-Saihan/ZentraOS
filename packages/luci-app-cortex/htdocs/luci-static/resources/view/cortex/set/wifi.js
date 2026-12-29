@@ -551,6 +551,8 @@ return view.extend({
 		const key = personal(currentSecurity) ? source?.key || '' : '';
 		f.input('key', _('Password'), key, {
 			password: true, trim: false, show: (v) => personal(v.encryption),
+			/* the cloud is given a mask instead of the password */
+			help: g && window.zcManage === true ? _('The password is not shown in the cloud. Leave this as it is to keep it, or type a new one.') : null,
 			validate: (v, all) => {
 				if (g && all.encryption == currentSecurity && v == key && !addsRadio(all.radios))
 					return null;

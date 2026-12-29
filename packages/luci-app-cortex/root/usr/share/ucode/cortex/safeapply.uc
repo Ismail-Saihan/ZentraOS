@@ -15,8 +15,8 @@
 // A proof counts only over a connection made after the change took effect:
 // the firewall lets established ones pass even when it refuses new ones.
 //
-// Used by /usr/share/rpcd/ucode/zentra-net.uc, /usr/sbin/zentra-safeapply and
-// /www/cgi-bin/zentra-confirm.
+// Used by /usr/share/rpcd/ucode/zentra-net.uc, /usr/sbin/zentra-safeapply,
+// /www/cgi-bin/zentra-confirm and the cloud connector (zentra-cloud).
 // Licensed to the public under the Apache License 2.0.
 'use strict';
 
@@ -165,6 +165,33 @@ export function create(env) {
 
 	let self;
 
+	/* the waiting state named by token and still in time, or null */
+	function waiting_for(token) {
+		const p = valid_token(token) ? find() : null;
+
+		if (!p || p.state.token !== token)
+			return null;
+		if (left(p.state) <= 0) {
+			self.expire();
+			return null;
+		}
+
+		return p;
+	}
+
+	/* confirmed: drop the copies */
+	function keep(p) {
+		const done = dir(p.base, 'done');
+
+		wipe(done);
+		if (!rename(dir(p.base, 'pending'), done))
+			return { ok: false };
+		wipe(done);
+		if (p.base == env.flash) env.sync();
+
+		return { ok: true };
+	}
+
 	self = {
 		/* { state, left } of the change that waits for its proof, or null; one past its deadline is put back here */
 		pending: function() {
@@ -264,14 +291,10 @@ export function create(env) {
 		/* the proof, from a browser at TCP port. It can only keep what was applied; a wrong
 		   token learns nothing. again: the connection is an old one, come back on a new one */
 		confirm: function(token, port) {
-			const p = valid_token(token) ? find() : null;
+			const p = waiting_for(token);
 
-			if (!p || p.state.token !== token)
+			if (!p)
 				return { ok: false };
-			if (left(p.state) <= 0) {
-				self.expire();
-				return { ok: false };
-			}
 
 			const wait = p.state.start + SETTLE - env.now();
 
@@ -280,15 +303,32 @@ export function create(env) {
 			if (!(port > 0) || index(self.mark() ?? [], port) >= 0)
 				return { ok: false, again: true };
 
-			const done = dir(p.base, 'done');
+			return keep(p);
+		},
 
-			wipe(done);
-			if (!rename(dir(p.base, 'pending'), done))
+		/* the proof over the cloud link. changed: when the change was made,
+		   since: when the link's connection was begun (both monotonic) */
+		confirm_link: function(token, changed, since) {
+			const p = waiting_for(token);
+
+			if (!p)
 				return { ok: false };
-			wipe(done);
-			if (p.base == env.flash) env.sync();
 
-			return { ok: true };
+			const from = max(p.state.start, changed) + SETTLE;
+
+			if (env.now() < from)
+				return { ok: false, wait: from - env.now() };
+			if (since == null || since < from)
+				return { ok: false, again: true };
+
+			return keep(p);
+		},
+
+		/* the configs the waiting state of this token has copies of, or null */
+		covers: function(token) {
+			const p = waiting_for(token);
+
+			return p ? map(p.state.files, (f) => f.name) : null;
 		},
 
 		/* put back at once, on the owner's word */
