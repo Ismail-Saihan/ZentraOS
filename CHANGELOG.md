@@ -3,6 +3,11 @@
 Each version's section becomes the list the router shows when it offers the
 update. Keep the headings New, Fixed and Security.
 
+## 2.8.1 - 2026-12-30
+
+### Fixed
+- Lifeline: after the backup WiFi drops for a moment, the internet goes through it again. Before, the router could stay offline while showing it as connected.
+
 ## 2.8 - 2026-12-30
 
 ### New

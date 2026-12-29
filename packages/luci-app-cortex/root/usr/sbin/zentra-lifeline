@@ -174,18 +174,21 @@ function route_off(old) {
 
 let routed = null;
 
+/* a link that drops and comes back takes the table's route with it */
+const table_route = (l) => run([ '/sbin/ip', '-4', 'route', 'replace', 'default', ...(l.gateway && l.gateway != '0.0.0.0' ? [ 'via', l.gateway ] : []),
+	'dev', l.dev, 'table', `${ll.TABLE}` ]);
+
 /* put or keep the traffic on the joined network; flush the old connections once */
 function route_on(l, wans) {
 	const want = sprintf('%J', [ l, map(wans, (w) => w.addresses) ]);
 
 	if (want == routed)
-		return;
+		return table_route(l);
 
 	const first = routed == null;
 
 	route_off();
-	run([ '/sbin/ip', '-4', 'route', 'replace', 'default', ...(l.gateway && l.gateway != '0.0.0.0' ? [ 'via', l.gateway ] : []),
-		'dev', l.dev, 'table', `${ll.TABLE}` ]);
+	table_route(l);
 	/* answers from a main connection's own address still leave that way */
 	for (let w in wans)
 		for (let a in w.addresses)
@@ -297,6 +300,10 @@ function daemon() {
 				if ('scan' in r.actions)
 					r = ll.step(cfg, r.state, { ...o, command: null, seen: scan() });
 
+				/* a search takes seconds: a change of settings may have started meanwhile */
+				if (waiting())
+					r = { state, actions: [] };
+
 				const was = state.phase;
 
 				state = r.state;
@@ -321,6 +328,10 @@ function daemon() {
 						log('using the backup connection');
 				}
 			}
+			/* routes are no settings: kept up while a change waits, or the router
+			   could not be reached to confirm it */
+			else if (state.phase == 'active' && routed && l)
+				route_on(l, wans);
 
 			save_usage(false);
 			write_status(cfg, state, t, l);
