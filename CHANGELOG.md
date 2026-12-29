@@ -12,6 +12,9 @@ update. Keep the headings New, Fixed and Security.
 ### Fixed
 - On screens about 1440 pixels wide, the Connections table on the Dashboard is no longer cut off.
 
+### Security
+- Speed limits: a badly formed device address in the settings could run commands on the router. Addresses are now checked as a whole.
+
 ## 2.7 - 2026-12-29
 
 ### New

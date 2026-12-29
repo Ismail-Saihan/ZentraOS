@@ -13,7 +13,9 @@ add_limit() {
 	config_get down "$1" down
 	config_get up "$1" up
 
-	echo "$mac" | grep -qE '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' || return 0
+	# the whole value, not one line of it: $mac goes into an eval below
+	local h='[0-9A-Fa-f][0-9A-Fa-f]'
+	case "$mac" in $h:$h:$h:$h:$h:$h) ;; *) return 0 ;; esac
 	rule "$down" "daddr $mac" DOWN
 	rule "$up" "saddr $mac" UP
 }

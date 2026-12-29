@@ -11,7 +11,8 @@
 		"write": {
 			"ubus": {
 				"uci": [ "add", "set", "delete", "order", "revert" ],
-				"zentra.lifeline": [ "scan", "connect", "disconnect" ]
+				"iwinfo": [ "scan" ],
+				"zentra.lifeline": [ "connect", "disconnect" ]
 			},
 			"uci": [ "zentra-lifeline" ]
 		}

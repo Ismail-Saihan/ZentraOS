@@ -20,8 +20,9 @@ const now = () => clock(true)[0];
 const log = (m) => system([ '/usr/bin/logger', '-t', 'zentra-lifeline', m ]);
 const read_json = (f) => { try { return json(fs.readfile(f) ?? 'null'); } catch (e) { return null; } };
 
+/* quietly: removing a rule that is not there is not news */
 function run(argv) {
-	return system(argv, 10000);
+	return system(`${join(' ', map(argv, (a) => `'${replace(a, "'", '')}'`))} >/dev/null 2>&1`, 10000);
 }
 
 function config() {

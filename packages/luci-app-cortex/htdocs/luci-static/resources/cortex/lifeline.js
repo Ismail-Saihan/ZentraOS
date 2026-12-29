@@ -6,6 +6,7 @@
 'require cortex.data as data';
 'require cortex.set as set';
 'require cortex.ui as cui';
+'require cortex.wifiwan as wifiwan';
 
 /*
  * Zentra Lifeline on the Dashboard: a saved WiFi network (a phone's hotspot,
@@ -16,7 +17,6 @@
  */
 
 const callStatus = rpc.declare({ object: 'zentra.lifeline', method: 'status', expect: { '': {} }, reject: true });
-const callScan = rpc.declare({ object: 'zentra.lifeline', method: 'scan', expect: { results: [] }, reject: true });
 const callConnect = rpc.declare({ object: 'zentra.lifeline', method: 'connect', params: [ 'id' ] });
 const callDisconnect = rpc.declare({ object: 'zentra.lifeline', method: 'disconnect' });
 
@@ -73,7 +73,7 @@ return baseclass.extend({
 	},
 
 	open() {
-		return uci.load([ CONF, 'wireless' ]).then(() => callStatus().catch(() => ({ networks: [] }))).then((st) => {
+		return Promise.all([ uci.load([ CONF, 'wireless' ]), set.useStyles() ]).then(() => callStatus().catch(() => ({ networks: [] }))).then((st) => {
 			cui.drawer(_('Zentra Lifeline'), (close) => this.panel(st, close));
 		});
 	},
@@ -109,9 +109,14 @@ return baseclass.extend({
 		const scanBtn = E('button', { 'type': 'button', 'class': 'btn', 'click': () => {
 			scanBtn.disabled = true;
 			dom.content(scanMsg, [ _('Looking…') ]);
-			callScan().then((l) => {
-				l.forEach((x) => found[x.ssid] = x);
-				dom.content(names, l.map((x) => E('option', { 'value': x.ssid }, [ `${x.band == '2g' ? '2.4' : '5'} GHz` ])));
+			/* as Settings > Internet searches, on every radio that is on */
+			Promise.all(wifiwan.radios().filter((r) => !r.disabled).map((r) => wifiwan.scan(r.name))).then((all) => {
+				all.flat().forEach((x) => {
+					if (x.enc && (!found[x.ssid] || x.signal > found[x.ssid].signal)) found[x.ssid] = x;
+				});
+
+				const l = Object.values(found);
+				dom.content(names, l.map((x) => E('option', { 'value': x.ssid }, [ `${x.band == '2g' ? '2.4' : String(x.band).replace('g', '')} GHz` ])));
 				dom.content(scanMsg, [ l.length ? _('%d networks found. Choose one in the name box.').format(l.length) : _('Nothing found. Is the hotspot on?') ]);
 			}, () => dom.content(scanMsg, [ _('The router could not search.') ])).finally(() => scanBtn.disabled = false);
 		} }, [ _('Search for networks') ]);
@@ -142,7 +147,7 @@ return baseclass.extend({
 				const seen = found[v.ssid];
 
 				uci.set(CONF, sid, 'ssid', v.ssid);
-				uci.set(CONF, sid, 'encryption', !v.key ? 'none' : seen && seen.encryption != 'none' ? seen.encryption : 'psk2');
+				uci.set(CONF, sid, 'encryption', !v.key ? 'none' : seen && seen.enc != 'none' ? seen.enc : 'psk2');
 				if (v.key) uci.set(CONF, sid, 'key', v.key);
 				if (v.limit) {
 					uci.set(CONF, sid, 'limit_mb', String(Math.round(+v.limit * 1000)));
