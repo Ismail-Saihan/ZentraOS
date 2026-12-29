@@ -123,6 +123,7 @@ const reset = () => {
 	mode = 'manage'; changes = {}; record = null; pending = null; since = 100; uptime = 200; made = []; dropped = 0; applyFails = false;
 	grants = true;
 };
+let stager = '';
 const io = {
 	mode: () => mode,
 	access: (scope, object, fn, managing) => grants,
@@ -162,6 +163,7 @@ const io = {
 	live: () => ({}),
 	drop: () => { dropped++; record = null; },
 	discard: () => { dropped++; changes = {}; },
+	stager: (by) => by == null ? stager : (stager = by),
 	managed: () => record,
 	remember: (r) => { record = r; return true; },
 	pending: () => pending,
@@ -337,6 +339,20 @@ eq('over an old connection', [ body(confirm(TOKEN)), confirm(TOKEN).renew ], [ {
 since = 208;
 eq('over a new one', confirm(TOKEN), { id: 'x', status: 200, type: 'application/json', body: '{ "ok": true }' });
 eq('once', body(confirm(TOKEN)), { ok: false });
+
+/* what one sign-in of the portal staged is not for the next */
+const as = (by, object, method, args) => run({ op: 'rpc', manage: true, by, batch: { jsonrpc: '2.0', id: 1, method: 'call', params: [ 's', object, method, args ] } });
+reset();
+stager = '';
+as('one', 'uci', 'set', SET);
+const before = dropped;
+as('one', 'uci', 'changes', {});
+as('two', 'uci', 'get', { config: 'wireless' });
+eq('the same sign-in, and another that only reads: kept', dropped, before);
+as('two', 'uci', 'changes', {});
+eq('another sign-in lists changes: dropped', dropped, before + 1);
+run({ op: 'apply', manage: true, by: 'three' });
+eq('another sign-in applies: dropped first', dropped, before + 2);
 
 print(`manage: ${pass} passed, ${fail} failed\n`);
 exit(fail ? 1 : 0);
